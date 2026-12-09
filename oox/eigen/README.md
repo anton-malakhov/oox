@@ -49,6 +49,15 @@ An opt-in pool using `WorkerIdleMode::ResidentBusy` advertises idle workers.
 available helpers and invokes `callback(first, last)` once per participant,
 partitioning by the captured count rather than the nominal pool size.
 A warm launch uses a stack descriptor and no ordinary task allocation.
+A launch claims the helpers that are ready at that point. With fewer helpers,
+the caller participates in the smaller cohort. The caller waits for published
+callbacks to finish and may help with ordinary queued work during that wait.
+
+Multiple helpers in the same availability word can share one broadcast.
+A single helper, an occupied descriptor, or helpers spanning multiple
+availability words use the per-worker command slots.
+Completion uses packed bits for eligible small batches, per-worker epochs for
+other epoch-based launches, or the cohort counter for a zero epoch.
 A nested call to this API on the same pool invokes the entire inner range
 on the calling thread, even when the inner group selects different worker IDs.
 
