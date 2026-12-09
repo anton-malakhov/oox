@@ -344,21 +344,19 @@ public:
   }
 
   bool UsesResidentBusyWait() const noexcept {
-    return idle_mode_ == WorkerIdleMode::ResidentBusy ||
-           idle_mode_ == WorkerIdleMode::ResidentAuto;
+    return idle_mode_ == WorkerIdleMode::ResidentBusy || idle_mode_ == WorkerIdleMode::ResidentAuto;
   }
 
   size_t MaxResidentLimit() const noexcept { return resident_limit_max_; }
 
-  size_t ResidentLimit() const noexcept {
-    return resident_limit_.load(std::memory_order_acquire);
-  }
+  size_t ResidentLimit() const noexcept { return resident_limit_.load(std::memory_order_acquire); }
 
   // In-flight resident commands finish normally. Other workers use parking;
   // increasing eligibility wakes parked workers to avoid lost transitions.
   void SetResidentLimit(size_t limit) {
-    if (!UsesResidentBusyWait() && limit != 0)
+    if (!UsesResidentBusyWait() && limit != 0) {
       throw std::invalid_argument("resident limit requires a resident-capable pool");
+    }
     resident_limit_.store(std::min(limit, MaxResidentLimit()), std::memory_order_release);
     WakeAllWorkers();
   }
@@ -370,62 +368,78 @@ public:
   // A demand hint, not an idle-worker reservation. A waiter cancels its
   // registration before executing acquired work.
   bool HasWaitingHelper() const noexcept { return worker_event_.HasWaiters(); }
+
   size_t ResidentAvailableWorkers(DomainId domain) const noexcept {
     return resident_workers_.Count(domain.LimitedTo(ResidentLimit()));
   }
 
-  size_t ClaimResidentWorkers(DomainId domain, unsigned *workers,
-                              size_t capacity) noexcept {
+  size_t ClaimResidentWorkers(DomainId domain, unsigned *workers, size_t capacity) noexcept {
     return resident_workers_.Claim(domain.LimitedTo(ResidentLimit()), workers, capacity);
   }
 
-  void PublishResident(ResidentTask &task, scheduler_sync::atomic<size_t> &completion,
-                       unsigned worker, size_t slot, uint64_t epoch = 0) noexcept {
+  void PublishResident(
+      ResidentTask                   &task,
+      scheduler_sync::atomic<size_t> &completion,
+      unsigned                        worker,
+      size_t                          slot,
+      uint64_t                        epoch = 0) noexcept {
     assert(worker < static_cast<unsigned>(num_threads_));
     OOX_SCHED_WORKER(CurrentThreadId());
     thread_data_[worker].resident_command.Publish(worker, task, completion, slot, epoch);
   }
 
-  size_t PublishResidentBatch(ResidentTask &task, scheduler_sync::atomic<size_t> &completion,
-                            const unsigned *workers, size_t count,
-                            size_t first_slot = 1, uint64_t epoch = 0,
-                            bool packed_completion = false) noexcept {
+  size_t PublishResidentBatch(
+      ResidentTask                   &task,
+      scheduler_sync::atomic<size_t> &completion,
+      const unsigned                 *workers,
+      size_t                          count,
+      size_t                          first_slot        = 1,
+      uint64_t                        epoch             = 0,
+      bool                            packed_completion = false) noexcept {
     auto slot_for = [this](unsigned worker) -> internal::ResidentCommandSlot & {
       assert(worker < static_cast<unsigned>(num_threads_));
       OOX_SCHED_WORKER(CurrentThreadId());
       return thread_data_[worker].resident_command;
     };
-    return internal::PublishResidentCommands(resident_broadcasts_.get(), slot_for, task, completion,
-        workers, count, first_slot, epoch, packed_completion && SupportsPackedResidentCompletion());
+    return internal::PublishResidentCommands(
+        resident_broadcasts_.get(), slot_for, task, completion, workers, count, first_slot, epoch,
+        packed_completion && SupportsPackedResidentCompletion());
   }
 
   uint64_t NextResidentEpoch() noexcept {
-    return internal::AllocateResidentEpoch(num_threads_, resident_workers_, resident_dispatch_epoch_);
+    return internal::AllocateResidentEpoch(
+        num_threads_, resident_workers_, resident_dispatch_epoch_);
   }
 
-  bool ResidentEpochComplete(uint64_t epoch, const unsigned *workers,
-                              size_t count) const noexcept {
+  bool ResidentEpochComplete(uint64_t epoch, const unsigned *workers, size_t count) const noexcept {
     return internal::CohortEpochComplete(thread_data_, epoch, workers, count);
   }
 
   bool SupportsPackedResidentCompletion() const noexcept {
     return internal::ResidentMaskWord::SupportsPackedCompletion(num_threads_);
   }
-  uint64_t ResidentBatchDoneMask(size_t word, const unsigned *workers,
-                                size_t count) const noexcept {
+
+  uint64_t ResidentBatchDoneMask(
+      size_t word,
+      const unsigned *workers,
+      size_t count) const noexcept {
     return internal::CohortDoneMask(word, workers, count, num_threads_);
   }
+
   bool ResidentBatchDone(size_t word, uint64_t mask) const noexcept {
     return resident_workers_.Word(word).Completed(mask);
   }
 
   // The selected finished-epoch or packed-done acquire must precede release.
   void ReleaseResidentEpochBatch(size_t word) noexcept {
-    if (word == internal::no_resident_batch) return;
+    if (word == internal::no_resident_batch) {
+      return;
+    }
     resident_broadcasts_[word].ReleaseAfterJoin(word, resident_workers_.Word(word), num_threads_);
   }
 
-  template <typename Region> void HelpResidentUntil(Region &region) {
+  template <typename Region>
+  void HelpResidentUntil(Region &region) {
     unsigned spins = 0;
     while (!region.IsComplete()) {
       if (++spins < kSpinCount) {
@@ -434,8 +448,9 @@ public:
       }
       spins = 0;
       OOX_SCHED_EVENT("caller_help_probe", ::oox::scheduler_trace::Current());
-      if (!TryExecuteSomething())
+      if (!TryExecuteSomething()) {
         RelaxResidentWait();
+      }
     }
   }
 
@@ -855,7 +870,9 @@ private:
       }
 
       // Recheck an existing CPU binding before probing ordinary queues.
-      if (binding.Requested()) binding.SetResident(IsResidentWorker(pt->thread_id));
+      if (binding.Requested()) {
+        binding.SetResident(IsResidentWorker(pt->thread_id));
+      }
       if (TryExecuteOne()) {
         processed_anything = true;
         if (once) {
@@ -877,19 +894,26 @@ private:
       }
 
       const IdleResult idle = WaitForOrdinaryWork(pt);
-      if (idle == IdleResult::Exit) return processed_anything;
-      if (idle == IdleResult::ExecutedTask) processed_anything = true;
+      if (idle == IdleResult::Exit) {
+        return processed_anything;
+      }
+      if (idle == IdleResult::ExecutedTask) {
+        processed_anything = true;
+      }
     }
   }
 
   IdleResult WaitForOrdinaryWork(PerThread *pt) {
     // Extra workers in an oversubscribed automatic pool should park after
     // the failed search, leaving CPU time to its resident participants.
-    if (allow_spinning_ && (idle_mode_ != WorkerIdleMode::ResidentAuto ||
-                            MaxResidentLimit() == NumThreads())) {
+    if (ShouldSpinBeforeParking()) {
       for (int i = 0; i < kSpinCount; ++i) {
-        if (cancelled_.load(std::memory_order_acquire)) return IdleResult::Exit;
-        if (TryExecuteOne()) return IdleResult::ExecutedTask;
+        if (cancelled_.load(std::memory_order_acquire)) {
+          return IdleResult::Exit;
+        }
+        if (TryExecuteOne()) {
+          return IdleResult::ExecutedTask;
+        }
         scheduler_sync::this_thread::yield();
       }
     }
@@ -921,6 +945,13 @@ private:
         std::chrono::duration_cast<std::chrono::nanoseconds>(idle).count(), std::memory_order_relaxed);
 #endif
     return IdleResult::Retry;
+  }
+
+  bool ShouldSpinBeforeParking() const {
+    if (!allow_spinning_) {
+      return false;
+    }
+    return idle_mode_ != WorkerIdleMode::ResidentAuto || MaxResidentLimit() == NumThreads();
   }
 
   static uint64_t NextPoolGeneration() {
@@ -999,7 +1030,10 @@ private:
       OOX_SCHED_EVENT("inline_queue_full", task->trace_id, target);
       return task;
     }
-    if (notify) { HintResidentOrdinaryWork(); WakeOneWorker(); }
+    if (notify) {
+      HintResidentOrdinaryWork();
+      WakeOneWorker();
+    }
     return nullptr;
   }
 
@@ -1037,7 +1071,6 @@ private:
   void DeferResidentTask(ThreadData &data, TaskPtr task) noexcept {
     // Cancellation closes admission and drains these slots with other queues.
     // Do not account again: the task retains its original outstanding owner.
-    bool published = false;
     {
       PublicationGuard publication(ordinary_publication_state_);
       if (publication.IsAdmitted()) {
@@ -1046,46 +1079,61 @@ private:
         data.resident_deferred.store(task, std::memory_order_release);
         HintResidentOrdinaryWork();
         WakeOneWorker();
-        published = true;
+        return;
       }
     }
-    if (!published) DiscardPublishedTask(task);
+    DiscardPublishedTask(task);
   }
 
   TaskPtr ProbeOrdinaryWork(unsigned worker, internal::ResidentQueueScan &scan) {
-    const uint64_t epoch = resident_publication_epoch_.load(std::memory_order_acquire);
-    if (!scan.Prepare(worker, epoch, num_threads_, all_coprimes_.back(),
-                      [this] { return Rand(&GetPerThread()->rand); })) return nullptr;
-    if (TaskPtr task = scan.TryTake(worker, thread_data_)) return task;
+    const uint64_t epoch       = resident_publication_epoch_.load(std::memory_order_acquire);
+    const auto     next_random = [this] { return Rand(&GetPerThread()->rand); };
+    if (!scan.Prepare(worker, epoch, num_threads_, all_coprimes_.back(), next_random)) {
+      return nullptr;
+    }
+    if (auto *task = scan.TryTake(worker, thread_data_)) {
+      return task;
+    }
 #ifdef OOX_EIGEN_ENABLE_STATS
-    if (scan.RoundFinished() && scan.RetryRequested())
+    if (scan.RoundFinished() && scan.RetryRequested()) {
       thread_data_[worker].statistics.failed_steal_rounds.fetch_add(1, std::memory_order_relaxed);
+    }
 #endif
     return nullptr;
   }
 
   bool WaitResident(unsigned worker) noexcept {
-    if (!IsResidentWorker(worker)) return false;
+    if (!IsResidentWorker(worker)) {
+      return false;
+    }
+
     // Snapshot before advertising and always probe once for earlier publications.
     internal::ResidentQueueScan scan{resident_publication_epoch_.load(std::memory_order_acquire)};
-    auto &availability = resident_workers_.Word(worker / 64);
+
+    auto &data = thread_data_[worker];
+    auto &availability = resident_workers_.Word(internal::ResidentMaskWord::WordIndex(worker));
     availability.Advertise(worker, num_threads_);
-    bool processed = false;
-    unsigned polls = 0;
+
+    bool     processed = false;
+    unsigned polls     = 0;
+
     for (;;) {
-      const auto command = thread_data_[worker].resident_command.Take(worker, resident_broadcasts_.get());
+      const auto command = data.resident_command.Take(worker, resident_broadcasts_.get());
       if (command.task) {
-        thread_data_[worker].resident_command.Run(command, worker);
-        command.Complete(worker, num_threads_, resident_workers_.Word(worker / 64),
-                         thread_data_[worker].resident_finished);
+        data.resident_command.Run(command, worker);
+        command.Complete(worker, num_threads_, availability, data.resident_finished);
         processed = true;
         scan.AfterCommand();
         continue;
       }
+
       if (++polls == kSpinCount) {
         polls = 0;
-        if (!IsResidentWorker(worker) && availability.WithdrawResident(worker)) return processed;
-        if (TaskPtr ordinary = ProbeOrdinaryWork(worker, scan)) {
+        if (!IsResidentWorker(worker) && availability.WithdrawResident(worker)) {
+          return processed;
+        }
+
+        if (auto *ordinary = ProbeOrdinaryWork(worker, scan)) {
 #ifdef OOX_EIGEN_TEST_RESIDENT_ACQUIRED
           OOX_EIGEN_TEST_RESIDENT_ACQUIRED(worker);
 #endif
@@ -1094,11 +1142,14 @@ private:
             return true;
           }
           // The publisher owns this worker. Its command may need the stolen work to join.
-          DeferResidentTask(thread_data_[worker], ordinary);
+          DeferResidentTask(data, ordinary);
         }
       }
-      if ((cancelled_.load(std::memory_order_acquire) || ShouldExit()) && availability.WithdrawResident(worker))
+
+      const auto stopping = cancelled_.load(std::memory_order_acquire) || ShouldExit();
+      if (stopping && availability.WithdrawResident(worker)) {
         return processed;
+      }
       RelaxResidentWait();
     }
   }
