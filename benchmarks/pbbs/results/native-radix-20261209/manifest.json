@@ -1,0 +1,24 @@
+{
+  "cpu_set": "0-3",
+  "workers": [
+    4,
+    8
+  ],
+  "resident_limit": 4,
+  "blocks": 32,
+  "rounds": 3,
+  "compiler": "g++",
+  "seed": 20261209,
+  "workload": "benchmarks/integerSort/parallelRadixSort",
+  "dataset": "randomSeq_10M_int",
+  "key_bits": 24,
+  "revision": "2c94c8487c4ecd1b7d4a001238d76c6d2c18acdd",
+  "pbbs_revision": "396a299f03c58dbe9e7604daab38a65781227b75",
+  "compiler_version": "g++ (Debian 14.2.0-19) 14.2.0",
+  "cpu_max": "400000 100000",
+  "dataset_sha256": "171ad900e45a421e837e6d91e2b2c46f77bf3f3fc7e996ed30f4f7a15b126278",
+  "binaries_sha256": {
+    "NATIVE_AUTO_RESIDENT": "e3aff4d159628a92d13c37ffbed987e9a5e2a5e1a23d155f26d806dbf7531cc0",
+    "RAPID_NATIVE_AUTO": "c3109c5119366a49111936be07910678f07aa929b8348101eb696f91cafb1e57"
+  }
+}
