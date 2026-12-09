@@ -233,19 +233,21 @@ public:
     PublishOrdinaryTask(t, static_cast<int>(threadIndex), local);
   }
 
-  bool IsExecutingTask() const noexcept {
-    return GetExecutionContext().execution_pool == this;
-  }
+  bool IsExecutingTask() const noexcept { return GetExecutionContext().execution_pool == this; }
 
   // The caller owns the range and callback lifetime; this only preserves task
   // ancestry for nested loops. It does not publish or account an ordinary task.
-  template <typename F> void RunInlineWork(F &&body) {
+  template <typename F>
+  void RunInlineWork(F &&body) {
     auto &context = GetExecutionContext();
+
     struct Restore {
       ExecutionContext &context;
-      ThreadPoolTempl *previous;
+      ThreadPoolTempl  *previous;
+
       ~Restore() { context.execution_pool = previous; }
     } restore{context, std::exchange(context.execution_pool, this)};
+
     body();
   }
 
@@ -388,25 +390,35 @@ public:
 
   bool HasResidentCommand() noexcept {
     auto *pt = GetPerThread();
-    if (!IsRegistered(pt) || !pt->owns_queue) return false;
+    if (!IsRegistered(pt) || !pt->owns_queue) {
+      return false;
+    }
     const unsigned worker = static_cast<unsigned>(pt->thread_id);
     return thread_data_[worker].resident_command.HasCommand(worker, resident_broadcasts_.get());
   }
 
   void PrepareNestedRange() noexcept {
     auto *pt = GetPerThread();
-    if (!IsRegistered(pt) || !pt->owns_queue || !UsesResidentBusyWait()) return;
-    auto &data = thread_data_[pt->thread_id];
+    if (!IsRegistered(pt) || !pt->owns_queue || !UsesResidentBusyWait()) {
+      return;
+    }
+    auto      &data     = thread_data_[pt->thread_id];
     const bool released = data.stealable_range.load(std::memory_order_relaxed)
-        ? StealableRange::PrepareNested(data.stealable_range) : data.concurrent_range.PrepareNested();
-    if (!released) return;
+                              ? StealableRange::PrepareNested(data.stealable_range)
+                              : data.concurrent_range.PrepareNested();
+    if (!released) {
+      return;
+    }
     // Notify only after the slot is unlocked, using the existing demand hints.
     NotifyStealableRange();
   }
 
-  template <class Range> bool PublishStealableRange(Range &range) noexcept {
+  template <class Range>
+  bool PublishStealableRange(Range &range) noexcept {
     auto *pt = GetPerThread();
-    if (!IsRegistered(pt) || !pt->owns_queue || !UsesResidentBusyWait()) return false;
+    if (!IsRegistered(pt) || !pt->owns_queue || !UsesResidentBusyWait()) {
+      return false;
+    }
     auto &data = thread_data_[pt->thread_id];
     if (!data.stealable_range.load(std::memory_order_relaxed)) {
       if constexpr (requires { range.TryPublishConcurrent(data.concurrent_range); }) {
@@ -437,11 +449,18 @@ public:
 
   // Reserve a complete resident prefix before committing to a terminal launch.
   bool ClaimResidentPrefix(size_t width) noexcept {
-    if (!SupportsPackedResidentCompletion() || width < 2 || width != ResidentLimit() ||
-        resident_workers_.FirstBackgroundWorker() != 1 || CurrentThreadId() != 0)
+    const auto eligible =
+        SupportsPackedResidentCompletion() && width >= 2 && width == ResidentLimit()
+        && resident_workers_.FirstBackgroundWorker() == 1 && CurrentThreadId() == 0;
+    if (!eligible) {
       return false;
-    const uint64_t members = (uint64_t{1} << width) - 2;
-    return resident_workers_.Word(0).template ClaimResidentWord<true>(members, 0, width - 1, num_threads_) != 0;
+    }
+
+    // Slot zero belongs to the caller. Claim the entire remaining prefix or nothing.
+    const auto members = internal::ResidentMaskWord::DomainMask(0, 1, static_cast<unsigned>(width));
+    return resident_workers_.Word(0).template ClaimResidentWord<true>(
+               members, 0, width - 1, num_threads_)
+           != 0;
   }
 
   void PublishResident(
@@ -693,9 +712,11 @@ private:
     OOX_SCHED_WORKER(CurrentThreadId());
     OOX_SCHED_SCOPE("task", p->trace_id);
     auto *context = &GetExecutionContext();
+
     struct RestoreExecution {
       ExecutionContext *context;
-      ThreadPoolTempl *previous;
+      ThreadPoolTempl  *previous;
+
       ~RestoreExecution() { context->execution_pool = previous; }
     } execution{context, std::exchange(context->execution_pool, this)};
 #ifdef OOX_EIGEN_ENABLE_STATS
@@ -812,6 +833,7 @@ private:
 
   static ExecutionContext &GetExecutionContext() noexcept {
     struct Tag {};
+
     return scheduler_sync::Local<ExecutionContext, Tag>();
   }
 
@@ -843,7 +865,7 @@ private:
     // It remains stealable, including by waits inside the winning command.
     alignas(128) scheduler_sync::atomic<TaskPtr> resident_deferred{nullptr};
     scheduler_sync::atomic<uintptr_t> stealable_range{0};
-    ConcurrentRangeSlot concurrent_range;
+    ConcurrentRangeSlot               concurrent_range;
 #ifdef OOX_SCHEDULER_TRACE
     int trace_worker = -1;
 #endif
@@ -1159,9 +1181,12 @@ private:
   }
 
   void NotifyStealableRange() noexcept {
-    if (HasWaitingHelper()) WakeOneWorker();
-    if (HasResidentAvailableWorker({0, static_cast<unsigned>(num_threads_)}))
+    if (HasWaitingHelper()) {
+      WakeOneWorker();
+    }
+    if (HasResidentAvailableWorker({0, static_cast<unsigned>(num_threads_)})) {
       HintResidentOrdinaryWork();
+    }
   }
 
   void HintResidentOrdinaryWork() noexcept {
@@ -1377,19 +1402,24 @@ private:
 
   // Steals work from any other thread in the pool.
   TaskPtr StealActiveRange() {
-    if (!UsesResidentBusyWait() || IsCancelled()) return nullptr;
-    auto *pt = GetPerThread();
+    if (!UsesResidentBusyWait() || IsCancelled()) {
+      return nullptr;
+    }
+    auto          *pt    = GetPerThread();
     const unsigned first = (uint64_t{Rand(&pt->rand)} * num_threads_) >> 32;
     for (unsigned offset = 0; offset < static_cast<unsigned>(num_threads_); ++offset) {
       const unsigned victim = (first + offset) % static_cast<unsigned>(num_threads_);
-      auto &data = thread_data_[victim];
-      auto *task = StealableRange::TrySteal(data.stealable_range);
-      if (!task) task = data.concurrent_range.TrySteal();
+      auto          &data   = thread_data_[victim];
+      auto          *task   = StealableRange::TrySteal(data.stealable_range);
+      if (!task) {
+        task = data.concurrent_range.TrySteal();
+      }
       if (task) {
         OOX_SCHED_EVENT("steal_range", task->trace_id, victim, pt->thread_id);
         AccountTask(task, victim);
 #ifdef OOX_EIGEN_ENABLE_STATS
-        thread_data_[pt->thread_id].statistics.successful_steals.fetch_add(1, std::memory_order_relaxed);
+        thread_data_[pt->thread_id].statistics.successful_steals.fetch_add(
+            1, std::memory_order_relaxed);
 #endif
         return task;
       }
@@ -1398,7 +1428,9 @@ private:
   }
 
   TaskPtr GlobalSteal(bool force) {
-    if (auto *task = Steal(0, num_threads_, force)) return task;
+    if (auto *task = Steal(0, num_threads_, force)) {
+      return task;
+    }
     return StealActiveRange();
   }
 

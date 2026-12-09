@@ -116,8 +116,10 @@ struct AutoPartitionState : UnaffinitizedState {
 struct LazyAutoPartitionState : AutoPartitionState {
   explicit constexpr LazyAutoPartitionState(std::size_t workers) noexcept
       : AutoPartitionState(workers) {}
+
   constexpr LazyAutoPartitionState(LazyAutoPartitionState &source, Split split) noexcept
       : AutoPartitionState(source, split), unpublished(source.unpublished) {}
+
   const scheduler_sync::atomic<bool> *unpublished = nullptr;
 };
 

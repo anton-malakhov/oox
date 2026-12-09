@@ -146,16 +146,22 @@ private:
       return 0;
     }
 #if defined(OOX_EIGEN_THREAD_POOL_TESTING) && defined(OOX_EIGEN_TEST_RESIDENT_BATCH_READER)
-    if constexpr (Consume) OOX_EIGEN_TEST_RESIDENT_BATCH_READER(worker, version);
+    if constexpr (Consume) {
+      OOX_EIGEN_TEST_RESIDENT_BATCH_READER(worker, version);
+    }
 #endif
     const uint64_t members = mask.load(std::memory_order_acquire);
     if (generation.load(std::memory_order_acquire) != version) {
 #if defined(OOX_EIGEN_THREAD_POOL_TESTING) && defined(OOX_EIGEN_TEST_RESIDENT_BATCH_REJECTED)
-      if constexpr (Consume) OOX_EIGEN_TEST_RESIDENT_BATCH_REJECTED(worker);
+      if constexpr (Consume) {
+        OOX_EIGEN_TEST_RESIDENT_BATCH_REJECTED(worker);
+      }
 #endif
       return 0;
     }
-    if constexpr (Consume) seen = version;
+    if constexpr (Consume) {
+      seen = version;
+    }
     return members;
   }
 };
@@ -202,8 +208,9 @@ public:
   }
 
   bool HasCommand(unsigned worker, const ResidentBroadcast *broadcasts) const noexcept {
-    return task_.load(std::memory_order_acquire) != nullptr ||
-        (broadcasts && broadcasts[ResidentMaskWord::WordIndex(worker)].Contains(worker, seen_));
+    return task_.load(std::memory_order_acquire) != nullptr
+           || (broadcasts
+               && broadcasts[ResidentMaskWord::WordIndex(worker)].Contains(worker, seen_));
   }
 
   ResidentCommand Take(unsigned worker, ResidentBroadcast *broadcasts) noexcept {

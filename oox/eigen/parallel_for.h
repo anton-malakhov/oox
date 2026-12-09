@@ -54,31 +54,40 @@ namespace partitioner_detail {
 
 // Execute Auto/Affinity's private range buffer; the caller owns admission,
 // exception handling and final metrics.
-template <typename F, typename State, typename Run>
-void RunAdaptiveRange(Region &region, F *function, const LoopRange &range,
-                      State &state, Branch<Work<F, State>, true> &branch, Run &run) {
+template <class F, class State, class Run>
+void RunAdaptiveRange(
+    Region &region,
+    F *function,
+    const LoopRange &range,
+    State &state,
+    Branch<Work<F, State>, true> &branch,
+    Run &run) {
   using Join = PeerJoin<Work<F, State>>;
   partitioning::RangePool<LoopRange> ranges(range);
   while (!ranges.Empty() && !region.IsCancelled()) {
     ranges.Fill(state.max_depth);
-    bool demand = Join::PeerStolen(branch.Parent());
+
+    auto *parent = branch.Parent();
+    auto demand = Join::PeerStolen(parent);
     if (!demand && region.pool.UsesResidentBusyWait() && region.pool.HasWaitingHelper()) {
-      auto *parent = branch.Parent();
       demand = parent && !Join::IsRoot(parent) && !parent->HasPeer();
     }
+
     if (state.CheckDemand(demand)) {
       if (ranges.Size() > 1) {
         OfferWork(region, function, ranges.Front(), state, branch,
                   ranges.FrontDepth(), partitioning::Split{});
         ranges.PopFront();
-        if (region.metrics)
-          region.metrics->donated_ranges.fetch_add(
-              1, std::memory_order_relaxed);
+        if (region.metrics) {
+          region.metrics->donated_ranges.fetch_add(1, std::memory_order_relaxed);
+        }
         continue;
       }
-      if (ranges.IsDivisible(state.max_depth))
+      if (ranges.IsDivisible(state.max_depth)) {
         continue;
+      }
     }
+
     run(ranges.Back());
     ranges.PopBack();
   }
@@ -124,8 +133,9 @@ void Process(Region &region, F *function, LoopRange range,
         const auto split = state.GetSplit();
         LoopRange right(range, split);
         OfferWork(region, function, right, state, branch, 0, split);
-        if (region.metrics)
+        if (region.metrics) {
           region.metrics->initial_tasks.fetch_add(1, std::memory_order_relaxed);
+        }
       }
     }
     if (region.metrics)

@@ -59,8 +59,11 @@ public:
   }
 
   bool Any(DomainId domain) const noexcept {
-    for (size_t word = 0; word < WordCount(); ++word)
-      if (words_[word].Available(Allowed(word, domain))) return true;
+    for (size_t word = 0; word < WordCount(); ++word) {
+      if (words_[word].Available(Allowed(word, domain))) {
+        return true;
+      }
+    }
     return false;
   }
 
