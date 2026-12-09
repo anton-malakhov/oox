@@ -17,21 +17,28 @@ namespace eigen_test_support {
   std::_Exit(EXIT_FAILURE);
 }
 
-template <typename Predicate>
-void WaitUntil(Predicate ready, const char *operation,
-               std::chrono::steady_clock::duration timeout = std::chrono::seconds(10)) {
+template <class Predicate>
+void WaitUntil(
+    Predicate                           ready,
+    const char                         *operation,
+    std::chrono::steady_clock::duration timeout = std::chrono::seconds(10)) {
   const auto deadline = std::chrono::steady_clock::now() + timeout;
   while (!ready()) {
-    if (std::chrono::steady_clock::now() >= deadline) FailWait(operation);
+    if (std::chrono::steady_clock::now() >= deadline) {
+      FailWait(operation);
+    }
     std::this_thread::yield();
   }
 }
 
-template <typename Future>
-void GetReady(Future &future, const char *operation,
-              std::chrono::steady_clock::duration timeout = std::chrono::seconds(10)) {
-  if (future.wait_for(timeout) != std::future_status::ready)
+template <class Future>
+void GetReady(
+    Future                             &future,
+    const char                         *operation,
+    std::chrono::steady_clock::duration timeout = std::chrono::seconds(10)) {
+  if (future.wait_for(timeout) != std::future_status::ready) {
     FailWait(operation);
+  }
   future.get();
 }
 

@@ -11,8 +11,7 @@ inline oox::detail::eigen_pool::ThreadPool& EigenPool() {
 #if EIGEN_MODE == EIGEN_RAPID_GROUP || EIGEN_MODE == EIGEN_RAPID_AUTO || \
     EIGEN_MODE == EIGEN_AUTO_RESIDENT
   static auto pool = oox::detail::eigen_pool::ThreadPool(
-      GetNumThreads(), true, true,
-      oox::detail::eigen_pool::WorkerIdleMode::ResidentAuto);
+      GetNumThreads(), true, true, oox::detail::eigen_pool::WorkerIdleMode::ResidentAuto);
 #else
   static auto pool =
       oox::detail::eigen_pool::ThreadPool(GetNumThreads(), true, true);
