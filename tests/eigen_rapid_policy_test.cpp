@@ -7,6 +7,7 @@ namespace rapid_policy_test { void Claimed(unsigned) noexcept; }
 #include "eigen_test_wait.h"
 #include <gtest/gtest.h>
 #include <future>
+#include <limits>
 #include <vector>
 
 namespace rapid_policy_test {
@@ -92,6 +93,41 @@ TEST(EigenRapidPolicy, AutoMatchesGeneratedSerialOracle) { GeneratedOracle<AutoP
 TEST(EigenRapidPolicy, SimpleMatchesGeneratedSerialOracle) { GeneratedOracle<SimplePartitioner>(); }
 TEST(EigenRapidPolicy, StaticMatchesGeneratedSerialOracle) { GeneratedOracle<StaticPartitioner>(); }
 TEST(EigenRapidPolicy, AffinityMatchesGeneratedSerialOracle) { GeneratedOracle<AffinityPartitioner>(); }
+
+TEST(EigenRapidPolicy, FourTerminalRangesKeepPhysicalOwners) {
+  constexpr size_t last = std::numeric_limits<size_t>::max();
+  constexpr size_t count = 64;
+  constexpr size_t first = last - count;
+  constexpr std::array<size_t, 4> midpoint{0, 2, 1, 3};
+  constexpr std::array<size_t, 4> linear{0, 1, 2, 3};
+  for (unsigned workers : {4u, 8u}) {
+    ThreadPool pool(workers, true, true, WorkerIdleMode::ResidentBusy);
+    pool.SetResidentLimit(4);
+    RapidStartGroup group{&pool, {0, workers}};
+    auto verify = [&](auto &policy, const auto &owners) {
+      eigen_test_support::WaitForResidentWorkers(group, 5s);
+      std::array<std::atomic<unsigned>, count> visits{};
+      std::atomic<bool> bad{false};
+      size_t activated = 0;
+      rapid::ParallelFor(group, first, last, [&](size_t i) {
+        if (i < first || i >= last) {
+          bad = true;
+          return;
+        }
+        const size_t index = i - first;
+        if (pool.CurrentThreadId() != owners[index / 16]) bad = true;
+        ++visits[index];
+      }, policy, 16, nullptr, &activated);
+      EXPECT_FALSE(bad.load());
+      EXPECT_EQ(activated, 3u);
+      for (auto &value : visits) EXPECT_EQ(value.load(), 1u);
+    };
+    AutoPartitioner automatic;
+    AffinityPartitioner affinity;
+    verify(automatic, midpoint);
+    verify(affinity, workers == 4 ? linear : midpoint);
+  }
+}
 
 TEST(EigenRapidPolicy, StaticFullCohortNeedsNoOrdinaryTasks) {
   ThreadPool pool(3, true, true, WorkerIdleMode::ResidentBusy);
@@ -235,7 +271,7 @@ TEST(EigenRapidPolicy, ExceptionsAndCancellationJoinAllPolicies) {
 }
 
 template <typename Policy> void CancelBeforePublication() {
-  for (size_t size : {size_t{2}, size_t{257}}) {
+  for (size_t size : {size_t{2}, size_t{4}, size_t{257}}) {
     ThreadPool pool(4, true, true, WorkerIdleMode::ResidentBusy);
     RapidStartGroup group{&pool, {0, 4}};
     eigen_test_support::WaitForResidentWorkers(group, 5s);
