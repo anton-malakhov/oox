@@ -63,6 +63,7 @@ OOX_MODES = [
     "EIGEN_STEALING_GRAINSIZE",
     "EIGEN_SHARING_STEALING",
 ]
+NATIVE_ACTIVATION = {"NATIVE_AUTO_RESIDENT": 0, "RAPID_NATIVE_AUTO": 1}
 
 
 def log_tail(path: Path, line_count: int = 100) -> str:
@@ -78,10 +79,19 @@ def failure(message: str) -> RuntimeError:
     return RuntimeError(message)
 
 
-def adapter_text():
+def adapter_text(activation=None):
+    if activation is None:
+        includes = "#include <benchmarks/eigen/parallel_for.h>"
+    else:
+        includes = (
+            "#define OOX_RAPID_POLICY AutoPartitioner\n"
+            f"#define OOX_RAPID_POLICY_ACTIVATE {activation}\n"
+            "#include <benchmarks/scheduler_eval/runtime/eigen_rapid_policy_adapter.h>\n"
+            "#include <benchmarks/eigen/timespan_partitioner.h>"
+        )
     return r'''#ifndef PARLAY_INTERNAL_SCHEDULER_PLUGINS_EIGEN_H_
 #define PARLAY_INTERNAL_SCHEDULER_PLUGINS_EIGEN_H_
-#include <benchmarks/eigen/parallel_for.h>
+''' + includes + r'''
 namespace parlay {
 inline size_t num_workers() { return static_cast<size_t>(GetNumThreads()); }
 inline size_t worker_id() { return static_cast<size_t>(GetThreadIndex()); }
@@ -141,7 +151,7 @@ inline void par_do(L&& left, R&& right, bool) {
   right();
   // Nested worker waits require cooperative helping; retain nesting coverage
   // when changing the pool or its queue/completion protocol.
-  [[maybe_unused]] auto left_result = oox::wait_and_get(task);
+  oox::wait_for_all(task);
 }
 inline void init_plugin_internal() { InitParallel(GetNumThreads()); }
 template <typename... Fs> void execute_with_scheduler(Fs...) {
@@ -191,7 +201,7 @@ def apply_reference_portability(source: Path):
     util.write_text(text)
 
 
-def select_backend(source: Path, backend: str):
+def select_backend(source: Path, backend: str, activation=None):
     parallel_path = "parlaylib/include/parlay/parallel.h"
     restore_reference_file(source, parallel_path)
     if backend == "serial":
@@ -223,16 +233,20 @@ def select_backend(source: Path, backend: str):
     else:
         plugin = source / "parlaylib/include/parlay/internal/scheduler_plugins/eigen.h"
         plugin.write_text(task_adapter_text() if backend == "oox-tasks"
-                          else adapter_text())
+                          else adapter_text(activation))
+        if backend == "oox-tasks" or activation is not None:
+            # The adapter initializes its own pool. A worker-count barrier
+            # would strand a launch when only some workers are resident.
+            parallel = source / parallel_path
+            warmup = "  static internal::InitOnce warmup{[] { internal::warmup(num_workers()); }};\n"
+            text = parallel.read_text()
+            if text.count(warmup) != 1:
+                raise ValueError("unexpected PBBS pool warmup")
+            parallel.write_text(text.replace(warmup, ""))
         initialization = source / (
             "parlaylib/include/parlay/internal/scheduler_plugins/common/initialization.h"
         )
         if backend == "oox-tasks":
-            parallel = source / parallel_path
-            parallel.write_text(parallel.read_text().replace(
-                "  static internal::InitOnce warmup{[] { internal::warmup(num_workers()); }};",
-                "  // The OOX adapter initializes its own pool without a slot barrier.",
-            ))
             initialization.write_text(
                 '#pragma once\n#include <benchmarks/scheduler_eval/runtime/oox_task_adapter.h>\n'
                 'namespace parlay::internal {\n'
@@ -440,19 +454,21 @@ def main():
         else:
             benchmarks = args.benchmark or DEFAULT_BENCHMARKS
         for backend in backends:
-            select_backend(source, backend)
-            supported = (REFERENCE_MODES if backend == "reference" else
-                         ["SERIAL"] if backend == "serial" else
-                         ["OOX_TASKS"] if backend == "oox-tasks" else OOX_MODES)
-            modes = args.mode or supported
+            defaults = (REFERENCE_MODES if backend == "reference" else
+                        ["SERIAL"] if backend == "serial" else
+                        ["OOX_TASKS"] if backend == "oox-tasks" else OOX_MODES)
+            supported = (*defaults, *NATIVE_ACTIVATION) if backend == "oox" else defaults
+            modes = args.mode or defaults
             unknown = set(modes) - set(supported)
             if unknown:
                 raise ValueError(f"unsupported {backend} mode(s): {sorted(unknown)}")
             for mode in modes:
+                activation = NATIVE_ACTIVATION.get(mode) if backend == "oox" else None
+                select_backend(source, backend, activation)
                 env = os.environ.copy()
                 env.update({
                     "EIGEN": "1",
-                    "EIGEN_MODE": mode,
+                    "EIGEN_MODE": "EIGEN_RAPID_AUTO" if activation is not None else mode,
                     "BENCH_NUM_THREADS": str(args.threads),
                 })
                 if backend == "serial":
