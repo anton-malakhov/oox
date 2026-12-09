@@ -115,3 +115,26 @@ This split is intentional: scheduler microbenchmarks and the flat-versus-nested
 BFS graph families are native CMake targets under `benchmarks/scheduler_eval`,
 while PBBS remains a pinned, attributed in-tree source snapshot so its algorithms,
 generators, validators, and run protocol are not silently changed.
+
+## Compare Native Auto launches on PBBS radix sort
+
+On Linux, the paired runner uses the stock PBBS `parallelRadixSort`, its
+`randomSeq_10M_int` input recipe, and `isortCheck`. Both launches use the Auto
+partitioner, a resident-capable pool, and the same `par_do` implementation.
+`NATIVE_AUTO_RESIDENT` starts the ordinary Auto tree.
+`RAPID_NATIVE_AUTO` prepares and publishes an initial Auto frontier.
+
+```sh
+python3 -B benchmarks/pbbs/paired_native_radix.py \
+  --output results/pbbs-native-radix --cpu-set 0-3 --workers 4 8 \
+  --resident-limit 4 --blocks 32 --rounds 3
+```
+
+Use a CPU list allowed by your machine. The runner checks each worker count and
+launch with the PBBS checker before timing. Each block runs both launches in
+fresh processes with the stock warmup. Successive blocks reverse the randomized
+order. `pairs.csv` retains every timed round and `summary.csv` reports paired
+median savings and simultaneous 90%, 95%, and 99.9% intervals across worker
+counts. `manifest.json` identifies the source, compiler, binary hashes, input
+hash, CPU budget, and seed. The paired P4 and P8 results apply to the selected
+CPU placement and host quota.
