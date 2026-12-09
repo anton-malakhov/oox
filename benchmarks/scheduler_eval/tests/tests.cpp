@@ -200,8 +200,9 @@ bool CheckBfs() {
     };
     if (!matches("flat", scheduler_eval::BfsFlat(graph)) ||
         !matches("nested", scheduler_eval::BfsNested(graph, 8)) ||
-        !matches("adaptive", scheduler_eval::BfsAdaptive(graph, std::chrono::microseconds(20))))
+        !matches("adaptive", scheduler_eval::BfsAdaptive(graph, std::chrono::microseconds(20)))) {
       return false;
+    }
   }
   return true;
 }
@@ -339,7 +340,9 @@ int main() {
       "metrics", "intrusive", "granularity"};
   if (filter && std::find(checks.begin(), checks.end(), selected) == checks.end()) {
     std::cerr << "invalid OOX_EVAL_CHECK='" << selected << "'; expected one of:";
-    for (const auto check : checks) std::cerr << ' ' << check;
+    for (const auto check : checks) {
+      std::cerr << ' ' << check;
+    }
     std::cerr << '\n';
     return 2;
   }
@@ -350,7 +353,9 @@ int main() {
   }
 #endif
   const auto run = [&](const char *name, const char *label, auto &&check) {
-    if (filter && selected != name) return true;
+    if (filter && selected != name) {
+      return true;
+    }
     std::cerr << "START mode=" << scheduler_eval::ModeName() << " check=" << name << '\n';
     const bool passed = Report(label, check());
     std::cerr << (passed ? "PASS" : "FAIL") << " mode=" << scheduler_eval::ModeName()

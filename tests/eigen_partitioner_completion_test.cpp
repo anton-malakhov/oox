@@ -84,13 +84,15 @@ template <class Policy> void Test(const char *name) {
 
 void RapidCompletion(bool remote, bool registered, unsigned trace) {
   internal::completion_notifications = 0;
-  internal::completion_waits = 0;
-  ThreadPool pool(2, false, registered, WorkerIdleMode::ResidentBusy);
+  internal::completion_waits         = 0;
+  ThreadPool                           pool(2, false, registered, WorkerIdleMode::ResidentBusy);
   std::array<std::atomic<unsigned>, 2> visits{};
-  std::atomic<bool> started{false}, release{false};
-  auto body = [&](size_t i) {
+  std::atomic<bool>                    started{false}, release{false};
+  auto                                 body = [&](size_t i) {
     ++visits[i];
-    if (!remote) return;
+    if (!remote) {
+      return;
+    }
     if (i == 1) {
       started = true;
       started.notify_one();
@@ -107,9 +109,10 @@ void RapidCompletion(bool remote, bool registered, unsigned trace) {
     // Captured commands are joined separately and do not retain Region.
     // An actual escaping tree must wake its caller even when the final child
     // finishes on its donating thread rather than on the synchronous caller.
-    using Work = Launch::Work;
-    auto *child = NewSmallObject<Work>(*region, &body,
-        partitioner_detail::LoopRange{1, 2, 1}, Launch::State(pool.NumThreads()), 0, nullptr);
+    using Work  = Launch::Work;
+    auto *child = NewSmallObject<Work>(
+        *region, &body, partitioner_detail::LoopRange{1, 2, 1}, Launch::State(pool.NumThreads()), 0,
+        nullptr);
     std::thread helper([&] {
       child->SetPublishingThreadId(std::this_thread::get_id());
       (*child)();
@@ -130,9 +133,12 @@ void RapidCompletion(bool remote, bool registered, unsigned trace) {
   }
   region->CloseAndWait();
   region->TaskComplete();
-  for (auto &value : visits) Check(value == 1, "rapid", "serial oracle mismatch", trace);
-  Check(internal::completion_notifications == unsigned(remote), "rapid",
-        remote ? "missing remote notification" : "unnecessary caller notification", trace);
+  for (auto &value : visits) {
+    Check(value == 1, "rapid", "serial oracle mismatch", trace);
+  }
+  Check(
+      internal::completion_notifications == unsigned(remote), "rapid",
+      remote ? "missing remote notification" : "unnecessary caller notification", trace);
 }
 }
 
@@ -140,7 +146,8 @@ int main() {
   Test<AutoPartitioner>("auto");
   Test<AffinityPartitioner>("affinity");
   RapidCompletion(false, true, 0);
-  for (unsigned trace = 0; trace < 32; ++trace)
+  for (unsigned trace = 0; trace < 32; ++trace) {
     RapidCompletion(true, trace % 2 != 0, trace);
+  }
   std::cout << "local completion and 96 remote/external waiter traces PASS\n";
 }

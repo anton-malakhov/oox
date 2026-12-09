@@ -8,19 +8,22 @@
 #include <iostream>
 
 namespace {
-namespace pool = oox::detail::eigen_pool;
+namespace pool   = oox::detail::eigen_pool;
 namespace detail = pool::partitioner_detail;
-namespace sync = pool::scheduler_sync;
+namespace sync   = pool::scheduler_sync;
 
 // The production join/allocator own every transition. Only destruction is
 // instrumented here, with an external counter that outlives every node.
 struct Owner final : detail::PeerJoin<Owner>, pool::SmallObjectAllocated<Owner> {
   using Join = detail::PeerJoin<Owner>;
-  Owner(Join *parent, sync::atomic<unsigned> &destroyed)
-      : Join(parent), destroyed(destroyed) {}
+
+  Owner(Join *parent, sync::atomic<unsigned> &destroyed) : Join(parent), destroyed(destroyed) {}
+
   ~Owner() { destroyed.fetch_add(1); }
+
   sync::atomic<unsigned> &destroyed;
 };
+
 using Join = Owner::Join;
 
 detail::Region *NewTree(pool::ThreadPool &workers) {
@@ -32,10 +35,10 @@ detail::Region *NewTree(pool::ThreadPool &workers) {
 }
 
 void ExecutionFinishesBeforePeer() {
-  pool::ThreadPool workers(1, false, false);
+  pool::ThreadPool       workers(1, false, false);
   sync::atomic<unsigned> destroyed{0};
-  auto *region = NewTree(workers);
-  auto *node = pool::NewSmallObject<Owner>(Join::Root(*region), destroyed);
+  auto                  *region = NewTree(workers);
+  auto                  *node   = pool::NewSmallObject<Owner>(Join::Root(*region), destroyed);
   Join::Release(node); // This task's own branch is done.
   node->FinishExecution();
   TWIST_ASSERT(destroyed.load() == 0);
@@ -48,10 +51,10 @@ void ExecutionFinishesBeforePeer() {
 }
 
 void BranchesFinishBeforeExecution() {
-  pool::ThreadPool workers(1, false, false);
+  pool::ThreadPool       workers(1, false, false);
   sync::atomic<unsigned> destroyed{0};
-  auto *region = NewTree(workers);
-  auto *node = pool::NewSmallObject<Owner>(Join::Root(*region), destroyed);
+  auto                  *region = NewTree(workers);
+  auto                  *node   = pool::NewSmallObject<Owner>(Join::Root(*region), destroyed);
   Join::Release(node);
   sync::thread peer([&] { Join::Release(node); });
   peer.join();
@@ -65,12 +68,12 @@ void BranchesFinishBeforeExecution() {
 }
 
 void ConcurrentLastBranchesAndExecution() {
-  pool::ThreadPool workers(1, false, false);
+  pool::ThreadPool       workers(1, false, false);
   sync::atomic<unsigned> destroyed{0};
-  auto *region = NewTree(workers);
-  auto *node = pool::NewSmallObject<Owner>(Join::Root(*region), destroyed);
-  sync::thread first([&] { Join::Release(node); });
-  sync::thread second([&] { Join::Release(node); });
+  auto                  *region = NewTree(workers);
+  auto                  *node   = pool::NewSmallObject<Owner>(Join::Root(*region), destroyed);
+  sync::thread           first([&] { Join::Release(node); });
+  sync::thread           second([&] { Join::Release(node); });
   node->FinishExecution();
   first.join();
   second.join();
@@ -80,11 +83,11 @@ void ConcurrentLastBranchesAndExecution() {
 }
 
 void DescendantKeepsFinishedAncestorAlive() {
-  pool::ThreadPool workers(1, false, false);
+  pool::ThreadPool       workers(1, false, false);
   sync::atomic<unsigned> root_destroyed{0}, child_destroyed{0};
-  auto *region = NewTree(workers);
-  auto *root = pool::NewSmallObject<Owner>(Join::Root(*region), root_destroyed);
-  auto *child = pool::NewSmallObject<Owner>(root, child_destroyed);
+  auto                  *region = NewTree(workers);
+  auto                  *root   = pool::NewSmallObject<Owner>(Join::Root(*region), root_destroyed);
+  auto                  *child  = pool::NewSmallObject<Owner>(root, child_destroyed);
   Join::Release(root);
   root->FinishExecution();
   TWIST_ASSERT(root_destroyed.load() == 0);
@@ -100,24 +103,24 @@ void DescendantKeepsFinishedAncestorAlive() {
 }
 
 void FirstChildPromotesAndSecondExtendsTree() {
-  pool::ThreadPool workers(1, false, false);
+  pool::ThreadPool                      workers(1, false, false);
   std::array<sync::atomic<unsigned>, 2> visits{};
-  auto body = [&](size_t index) {
+  auto                                  body = [&](size_t index) {
     TWIST_ASSERT(index < visits.size());
     visits[index].fetch_add(1);
     sync::this_thread::yield();
   };
-  using State = pool::partitioning::LazyAutoPartitionState;
-  using Work = detail::Work<decltype(body), State>;
+  using State    = pool::partitioning::LazyAutoPartitionState;
+  using Work     = detail::Work<decltype(body), State>;
   using WorkJoin = detail::PeerJoin<Work>;
-  auto *region = pool::NewSmallObject<detail::Region>(workers, nullptr, true);
+  auto *region   = pool::NewSmallObject<detail::Region>(workers, nullptr, true);
   TWIST_ASSERT(region->IsComplete());
-  auto *first = pool::NewSmallObject<Work>(*region, &body,
-      detail::LoopRange{0, 1, 1}, State(workers.NumThreads()), 0, nullptr);
+  auto *first = pool::NewSmallObject<Work>(
+      *region, &body, detail::LoopRange{0, 1, 1}, State(workers.NumThreads()), 0, nullptr);
   TWIST_ASSERT(!region->IsComplete());
   TWIST_ASSERT(WorkJoin::IsRoot(first->parent));
-  auto *second = pool::NewSmallObject<Work>(*region, &body,
-      detail::LoopRange{1, 2, 1}, State(workers.NumThreads()), 0, first);
+  auto *second = pool::NewSmallObject<Work>(
+      *region, &body, detail::LoopRange{1, 2, 1}, State(workers.NumThreads()), 0, first);
   TWIST_ASSERT(second->parent == first);
   sync::thread stolen_first([&] { (*first)(); });
   sync::thread stolen_second([&] { (*second)(); });
@@ -133,7 +136,11 @@ void FirstChildPromotesAndSecondExtendsTree() {
 } // namespace
 
 int main() {
-  struct Scenario { const char *name; void (*run)(); };
+  struct Scenario {
+    const char *name;
+    void (*run)();
+  };
+
   const Scenario scenarios[]{
       {"execution_before_peer", ExecutionFinishesBeforePeer},
       {"branches_before_execution", BranchesFinishBeforeExecution},
@@ -144,11 +151,11 @@ int main() {
     for (unsigned seed = 1; seed <= 64; ++seed) {
       std::cout << "case=" << scenario.name << " seed=" << seed << '\n' << std::flush;
       twist::sim::sched::RandomScheduler scheduler{{.seed = seed}};
-      twist::sim::Simulator simulator{&scheduler};
-      const auto result = simulator.Run(scenario.run);
+      twist::sim::Simulator              simulator{&scheduler};
+      const auto                         result = simulator.Run(scenario.run);
       if (!result.Ok()) {
-        std::cerr << "FAIL completion case=" << scenario.name << " seed=" << seed
-                  << '\n' << result.std_out << result.std_err;
+        std::cerr << "FAIL completion case=" << scenario.name << " seed=" << seed << '\n'
+                  << result.std_out << result.std_err;
         return 1;
       }
     }

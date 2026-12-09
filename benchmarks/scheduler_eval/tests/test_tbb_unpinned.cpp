@@ -15,8 +15,8 @@ int main() {
   ParallelFor(0, values.size(), [&](size_t i) { values[i] = int(i + 1); });
   for (size_t i = 0; i < values.size(); ++i) {
     if (values[i] != int(i + 1)) {
-      std::cerr << "unpinned TBB index=" << i << " expected=" << i + 1
-                << " actual=" << values[i] << '\n';
+      std::cerr << "unpinned TBB index=" << i << " expected=" << i + 1 << " actual=" << values[i]
+                << '\n';
       return 1;
     }
   }

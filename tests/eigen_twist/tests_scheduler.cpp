@@ -67,7 +67,9 @@ void ResidentLoops() {
     CheckLoop([&](auto body) {
       if constexpr (mode == Mode::Fixed) {
         rapid::ParallelForResidentRanges(group, 0, 17, [&](size_t first, size_t last) {
-          for (auto i = first; i < last; ++i) body(i);
+          for (auto i = first; i < last; ++i) {
+            body(i);
+          }
         });
       } else if constexpr (mode == Mode::Lazy) {
         rapid::ParallelForAuto(group, 0, 17, body, 1);
@@ -85,58 +87,80 @@ void ResidentLoops() {
 }
 
 void LazyRequiresTailSteal() {
-  pool::ThreadPool workers(3, false, true, pool::WorkerIdleMode::ResidentBusy);
+  pool::ThreadPool       workers(3, false, true, pool::WorkerIdleMode::ResidentBusy);
   rapid::RapidStartGroup group{&workers, {0, 3}};
   WaitReady(workers);
   std::array<sync::atomic<unsigned>, 17> visits{};
-  pool::partitioner_detail::Metrics metrics;
-  rapid::ParallelForAuto(group, 0, 17, [&](size_t i) {
-    // The last initial owner reserves [12,13). Progress requires someone
-    // else to steal its unreserved tail containing iteration 16.
-    if (i == 12)
-      while (visits[16].load() == 0) sync::this_thread::yield();
-    TWIST_ASSERT(visits[i].fetch_add(1) == 0);
-  }, 1, &metrics);
-  for (auto &value : visits) TWIST_ASSERT(value.load() == 1);
+  pool::partitioner_detail::Metrics      metrics;
+  rapid::ParallelForAuto(
+      group, 0, 17,
+      [&](size_t i) {
+        // The last initial owner reserves [12,13). Progress requires someone
+        // else to steal its unreserved tail containing iteration 16.
+        if (i == 12) {
+          while (visits[16].load() == 0) {
+            sync::this_thread::yield();
+          }
+        }
+        TWIST_ASSERT(visits[i].fetch_add(1) == 0);
+      },
+      1, &metrics);
+  for (auto &value : visits) {
+    TWIST_ASSERT(value.load() == 1);
+  }
   TWIST_ASSERT(metrics.donated_ranges.load() > 0);
 }
 
 void NestedLazy() {
-  pool::ThreadPool workers(3, false, true, pool::WorkerIdleMode::ResidentBusy);
+  pool::ThreadPool       workers(3, false, true, pool::WorkerIdleMode::ResidentBusy);
   rapid::RapidStartGroup group{&workers, {0, 3}};
   WaitReady(workers);
   std::array<sync::atomic<unsigned>, 15> visits{};
-  rapid::ParallelForAuto(group, 0, 5, [&](size_t outer) {
-    rapid::ParallelForAuto(group, 0, 3, [&](size_t inner) {
-      visits[outer * 3 + inner].fetch_add(1);
-      sync::this_thread::yield();
-    }, 1);
-  }, 1);
-  for (auto &value : visits) TWIST_ASSERT(value.load() == 1);
+  rapid::ParallelForAuto(
+      group, 0, 5,
+      [&](size_t outer) {
+        rapid::ParallelForAuto(
+            group, 0, 3,
+            [&](size_t inner) {
+              visits[outer * 3 + inner].fetch_add(1);
+              sync::this_thread::yield();
+            },
+            1);
+      },
+      1);
+  for (auto &value : visits) {
+    TWIST_ASSERT(value.load() == 1);
+  }
 }
 
 void ConcurrentCallers() {
-  pool::ThreadPool workers(3, false, true, pool::WorkerIdleMode::ResidentBusy);
+  pool::ThreadPool       workers(3, false, true, pool::WorkerIdleMode::ResidentBusy);
   rapid::RapidStartGroup group{&workers, {0, 3}};
   WaitReady(workers);
-  sync::thread external([&] {
-    CheckLoop([&](auto body) { rapid::ParallelForAuto(group, 0, 17, body, 1); });
-  });
+  sync::thread external(
+      [&] { CheckLoop([&](auto body) { rapid::ParallelForAuto(group, 0, 17, body, 1); }); });
   CheckLoop([&](auto body) { rapid::ParallelForAuto(group, 0, 17, body, 1); });
   external.join();
 }
 
 void LazyExceptionAndReuse() {
-  pool::ThreadPool workers(3, false, true, pool::WorkerIdleMode::ResidentBusy);
+  pool::ThreadPool       workers(3, false, true, pool::WorkerIdleMode::ResidentBusy);
   rapid::RapidStartGroup group{&workers, {0, 3}};
   WaitReady(workers);
   bool caught = false;
   try {
-    rapid::ParallelForAuto(group, 0, 17, [&](size_t i) {
-      if (i == 12) throw std::runtime_error("expected failure");
-      sync::this_thread::yield();
-    }, 1);
-  } catch (const std::runtime_error &) { caught = true; }
+    rapid::ParallelForAuto(
+        group, 0, 17,
+        [&](size_t i) {
+          if (i == 12) {
+            throw std::runtime_error("expected failure");
+          }
+          sync::this_thread::yield();
+        },
+        1);
+  } catch (const std::runtime_error &) {
+    caught = true;
+  }
   TWIST_ASSERT(caught);
   WaitReady(workers);
   CheckLoop([&](auto body) { rapid::ParallelForAuto(group, 0, 17, body, 1); });
@@ -237,7 +261,8 @@ int main(int argc, char **argv) {
       {"native_static", ResidentLoops<Mode::Static>, 32},
       {"native_affinity", ResidentLoops<Mode::Affinity>, 32},
       {"lazy_tail_steal", LazyRequiresTailSteal, 32},
-      {"nested_lazy", NestedLazy, 32}, {"concurrent_callers", ConcurrentCallers, 32},
+      {"nested_lazy", NestedLazy, 32},
+      {"concurrent_callers", ConcurrentCallers, 32},
       {"lazy_exception_reuse", LazyExceptionAndReuse, 32},
       {"delayed_cohort_finalize", DelayedCohortFinalize, 32},
       {"lazy_outsiders", LazyWithOutsiders, 32},
