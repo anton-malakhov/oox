@@ -59,8 +59,7 @@
 #define __USE_TF__ 1
 #elif PARALLEL == FOLLY_FOR_EACH
 #define __USE_FOLLY__ 1
-#elif PARALLEL >= EIGEN_AUTO_LOOP && \
-    PARALLEL <= EIGEN_RAPID_AUTO_LOOP
+#elif PARALLEL >= EIGEN_AUTO_LOOP && PARALLEL <= EIGEN_RAPID_AUTO_LOOP
 #define __USE_EIGEN__ 1
 #else
 #error Unrecognized PARALLEL mode
@@ -188,7 +187,7 @@ tf::Taskflow taskflow;
 
 static int GetNumThreads() {
 #if __USE_EIGEN__
-    return ::GetNumThreads();
+  return ::GetNumThreads();
 #elif HAVE_TBB
     return ::tbb::info::default_concurrency(); //tbb::this_task_arena::max_concurrency();
 #elif HAVE_OMP
@@ -314,8 +313,8 @@ static int InitParallel(int n = 0)
         executor.add([]{});
     executor.join();
 #elif __USE_EIGEN__
-    nThreads = n? n : GetNumThreads();
-    ::InitParallel(nThreads);
+  nThreads = n ? n : GetNumThreads();
+  ::InitParallel(nThreads);
 #endif
     return nThreads;
 }
@@ -449,9 +448,7 @@ void parallel_for( Iter s, Iter e, Iter g, const Body &b) {
     executor.join();
 
 #elif __USE_EIGEN__
-    ::ParallelFor(size_t(s), size_t(e), [&](size_t i) {
-        executive_range(Iter(i));
-    }, size_t(g));
+    ::ParallelFor(size_t(s), size_t(e), [&](size_t i) { executive_range(Iter(i)); }, size_t(g));
 
 #else // other TBB parallel_fors
 //  implied:  static tbb::task_group_context context(tbb::task_group_context::isolated, tbb::task_group_context::default_traits);

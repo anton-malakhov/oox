@@ -256,11 +256,13 @@ RemoveDuplicatesParallel(const std::vector<std::uint32_t> &keys,
 #else
       const bool inserted = table[slot].compare_exchange_weak(expected, key);
 #endif
-      if (inserted || expected == key)
+      if (inserted || expected == key) {
         break;
-      // A spurious failure must not leave an empty hole in the probe chain.
-      if (expected == empty)
+      }
+      // NB: a spurious failure must not leave an empty hole in the probe chain.
+      if (expected == empty) {
         continue;
+      }
       slot = (slot + 1) & (capacity - 1);
     }
     if (metrics)

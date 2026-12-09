@@ -59,13 +59,11 @@ void DeepNested(benchmark::State &state) {
   state.counters["elements"] = output.size();
 }
 
-void NestedFiveSkew(benchmark::State &state, NestedFiveShape shape,
-                    NestedFivePattern pattern) {
-  const NestedFiveConfig config{
-      shape, pattern, static_cast<std::size_t>(state.range(0))};
+void NestedFiveSkew(benchmark::State &state, NestedFiveShape shape, NestedFivePattern pattern) {
+  const NestedFiveConfig     config{shape, pattern, static_cast<std::size_t>(state.range(0))};
   std::vector<std::uint64_t> output(NestedFiveLeafCount);
   std::vector<std::uint64_t> expected(NestedFiveLeafCount);
-  std::size_t work_steps = 0;
+  std::size_t                work_steps = 0;
   // Flat reference: it does not repeat the nested traversal or its indexing.
   for (std::size_t index = 0; index < expected.size(); ++index) {
     expected[index] = NestedFiveLeafValue(index, config);
@@ -76,7 +74,7 @@ void NestedFiveSkew(benchmark::State &state, NestedFiveShape shape,
     return;
   }
   SchedulerMetricsScope metrics(state);
-  std::uint64_t checksum = 0;
+  std::uint64_t         checksum = 0;
   for (auto _ : state) {
     state.PauseTiming();
     std::fill(output.begin(), output.end(), std::uint64_t{0});
@@ -86,7 +84,7 @@ void NestedFiveSkew(benchmark::State &state, NestedFiveShape shape,
     benchmark::ClobberMemory();
     state.PauseTiming();
     bool correct = true;
-    checksum = 0;
+    checksum     = 0;
     for (std::size_t index = 0; index < output.size(); ++index) {
       correct &= output[index] == expected[index];
       checksum += output[index] ^ (std::uint64_t(index) * 0x9e3779b97f4a7c15ULL);
@@ -99,11 +97,11 @@ void NestedFiveSkew(benchmark::State &state, NestedFiveShape shape,
     }
   }
   state.SetItemsProcessed(state.iterations() * work_steps);
-  state.counters["depth"] = 5;
-  state.counters["leaves"] = NestedFiveLeafCount;
-  state.counters["work_steps"] = work_steps;
-  state.counters["ancestor_grain"] = config.ancestor_grain;
-  state.counters["checksum_low32"] = checksum & 0xffffffffULL;
+  state.counters["depth"]           = 5;
+  state.counters["leaves"]          = NestedFiveLeafCount;
+  state.counters["work_steps"]      = work_steps;
+  state.counters["ancestor_grain"]  = config.ancestor_grain;
+  state.counters["checksum_low32"]  = checksum & 0xffffffffULL;
   state.counters["checksum_high32"] = checksum >> 32;
 }
 
@@ -120,35 +118,101 @@ BENCHMARK(MatrixTranspose)->Setup(SetupNested)->UseRealTime();
 
 // Fixed dimensions and work are independent of requested worker count. Grain
 // two changes only the second level; no callback is gated or blocked here.
-BENCHMARK_CAPTURE(NestedFiveSkew, NarrowBalanced,
-                  NestedFiveShape::NarrowAncestors, NestedFivePattern::Balanced)
-    ->Setup(SetupNested)->ArgName("ancestor_grain")->Arg(1)->Arg(2)->UseRealTime();
-BENCHMARK_CAPTURE(NestedFiveSkew, NarrowEarlyInner,
-                  NestedFiveShape::NarrowAncestors, NestedFivePattern::EarlyInner)
-    ->Setup(SetupNested)->ArgName("ancestor_grain")->Arg(1)->Arg(2)->UseRealTime();
-BENCHMARK_CAPTURE(NestedFiveSkew, NarrowLateInner,
-                  NestedFiveShape::NarrowAncestors, NestedFivePattern::LateInner)
-    ->Setup(SetupNested)->ArgName("ancestor_grain")->Arg(1)->Arg(2)->UseRealTime();
-BENCHMARK_CAPTURE(NestedFiveSkew, NarrowEarlyLeaf,
-                  NestedFiveShape::NarrowAncestors, NestedFivePattern::EarlyLeaf)
-    ->Setup(SetupNested)->ArgName("ancestor_grain")->Arg(1)->UseRealTime();
-BENCHMARK_CAPTURE(NestedFiveSkew, NarrowLateLeaf,
-                  NestedFiveShape::NarrowAncestors, NestedFivePattern::LateLeaf)
-    ->Setup(SetupNested)->ArgName("ancestor_grain")->Arg(1)->UseRealTime();
-BENCHMARK_CAPTURE(NestedFiveSkew, BatchedBalanced,
-                  NestedFiveShape::BatchedAncestor, NestedFivePattern::Balanced)
-    ->Setup(SetupNested)->ArgName("ancestor_grain")->Arg(1)->Arg(2)->UseRealTime();
-BENCHMARK_CAPTURE(NestedFiveSkew, BatchedEarlyInner,
-                  NestedFiveShape::BatchedAncestor, NestedFivePattern::EarlyInner)
-    ->Setup(SetupNested)->ArgName("ancestor_grain")->Arg(1)->Arg(2)->UseRealTime();
-BENCHMARK_CAPTURE(NestedFiveSkew, BatchedLateInner,
-                  NestedFiveShape::BatchedAncestor, NestedFivePattern::LateInner)
-    ->Setup(SetupNested)->ArgName("ancestor_grain")->Arg(1)->Arg(2)->UseRealTime();
-BENCHMARK_CAPTURE(NestedFiveSkew, BatchedEarlyLeaf,
-                  NestedFiveShape::BatchedAncestor, NestedFivePattern::EarlyLeaf)
-    ->Setup(SetupNested)->ArgName("ancestor_grain")->Arg(1)->UseRealTime();
-BENCHMARK_CAPTURE(NestedFiveSkew, BatchedLateLeaf,
-                  NestedFiveShape::BatchedAncestor, NestedFivePattern::LateLeaf)
-    ->Setup(SetupNested)->ArgName("ancestor_grain")->Arg(1)->UseRealTime();
+BENCHMARK_CAPTURE(
+    NestedFiveSkew,
+    NarrowBalanced,
+    NestedFiveShape::NarrowAncestors,
+    NestedFivePattern::Balanced)
+    ->Setup(SetupNested)
+    ->ArgName("ancestor_grain")
+    ->Arg(1)
+    ->Arg(2)
+    ->UseRealTime();
+BENCHMARK_CAPTURE(
+    NestedFiveSkew,
+    NarrowEarlyInner,
+    NestedFiveShape::NarrowAncestors,
+    NestedFivePattern::EarlyInner)
+    ->Setup(SetupNested)
+    ->ArgName("ancestor_grain")
+    ->Arg(1)
+    ->Arg(2)
+    ->UseRealTime();
+BENCHMARK_CAPTURE(
+    NestedFiveSkew,
+    NarrowLateInner,
+    NestedFiveShape::NarrowAncestors,
+    NestedFivePattern::LateInner)
+    ->Setup(SetupNested)
+    ->ArgName("ancestor_grain")
+    ->Arg(1)
+    ->Arg(2)
+    ->UseRealTime();
+BENCHMARK_CAPTURE(
+    NestedFiveSkew,
+    NarrowEarlyLeaf,
+    NestedFiveShape::NarrowAncestors,
+    NestedFivePattern::EarlyLeaf)
+    ->Setup(SetupNested)
+    ->ArgName("ancestor_grain")
+    ->Arg(1)
+    ->UseRealTime();
+BENCHMARK_CAPTURE(
+    NestedFiveSkew,
+    NarrowLateLeaf,
+    NestedFiveShape::NarrowAncestors,
+    NestedFivePattern::LateLeaf)
+    ->Setup(SetupNested)
+    ->ArgName("ancestor_grain")
+    ->Arg(1)
+    ->UseRealTime();
+BENCHMARK_CAPTURE(
+    NestedFiveSkew,
+    BatchedBalanced,
+    NestedFiveShape::BatchedAncestor,
+    NestedFivePattern::Balanced)
+    ->Setup(SetupNested)
+    ->ArgName("ancestor_grain")
+    ->Arg(1)
+    ->Arg(2)
+    ->UseRealTime();
+BENCHMARK_CAPTURE(
+    NestedFiveSkew,
+    BatchedEarlyInner,
+    NestedFiveShape::BatchedAncestor,
+    NestedFivePattern::EarlyInner)
+    ->Setup(SetupNested)
+    ->ArgName("ancestor_grain")
+    ->Arg(1)
+    ->Arg(2)
+    ->UseRealTime();
+BENCHMARK_CAPTURE(
+    NestedFiveSkew,
+    BatchedLateInner,
+    NestedFiveShape::BatchedAncestor,
+    NestedFivePattern::LateInner)
+    ->Setup(SetupNested)
+    ->ArgName("ancestor_grain")
+    ->Arg(1)
+    ->Arg(2)
+    ->UseRealTime();
+BENCHMARK_CAPTURE(
+    NestedFiveSkew,
+    BatchedEarlyLeaf,
+    NestedFiveShape::BatchedAncestor,
+    NestedFivePattern::EarlyLeaf)
+    ->Setup(SetupNested)
+    ->ArgName("ancestor_grain")
+    ->Arg(1)
+    ->UseRealTime();
+BENCHMARK_CAPTURE(
+    NestedFiveSkew,
+    BatchedLateLeaf,
+    NestedFiveShape::BatchedAncestor,
+    NestedFivePattern::LateLeaf)
+    ->Setup(SetupNested)
+    ->ArgName("ancestor_grain")
+    ->Arg(1)
+    ->UseRealTime();
 
 } // namespace

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Audit recorded scheduler events; timings describe instrumentation, not speedups."""
+
 import argparse
 from array import array
 from bisect import bisect_right
@@ -11,17 +12,43 @@ import sys
 
 MAX_TASKS = 1048576
 MAX_EVENTS = 4194304
-KNOWN_MODES = {'RAPID_AUTO', 'RAPID_START', 'RAPID_GROUP', 'EIGEN_AUTO',
-               'EIGEN_STATIC', 'EIGEN_AUTO_RESIDENT', 'EIGEN_SIMPLE', 'EIGEN_AFFINITY',
-               'EIGEN_STEALING', 'EIGEN_SHARING', 'TBB_AUTO',
-               'RAPID_NATIVE_AUTO', 'RAPID_NATIVE_SIMPLE', 'RAPID_NATIVE_STATIC', 'RAPID_NATIVE_AFFINITY'}
+KNOWN_MODES = {
+    'RAPID_AUTO',
+    'RAPID_START',
+    'RAPID_GROUP',
+    'EIGEN_AUTO',
+    'EIGEN_STATIC',
+    'EIGEN_AUTO_RESIDENT',
+    'EIGEN_SIMPLE',
+    'EIGEN_AFFINITY',
+    'EIGEN_STEALING',
+    'EIGEN_SHARING',
+    'TBB_AUTO',
+    'RAPID_NATIVE_AUTO',
+    'RAPID_NATIVE_SIMPLE',
+    'RAPID_NATIVE_STATIC',
+    'RAPID_NATIVE_AFFINITY',
+}
 FIXED_MODES = {'RAPID_START', 'RAPID_GROUP'}
-PHASES = ('rapid_begin', 'claimed', 'prepared', 'published', 'caller_finished',
-          'commands_joined', 'tree_joined', 'closed')
+PHASES = (
+    'rapid_begin',
+    'claimed',
+    'prepared',
+    'published',
+    'caller_finished',
+    'commands_joined',
+    'tree_joined',
+    'closed',
+)
 PHASE_ALIASES = {name: name for name in PHASES}
 PHASE_ALIASES.update({'rapid_' + name: name for name in PHASES if name != 'rapid_begin'})
-DRAIN_COUNTS = ('scope_drain_timeout_ms', 'scope_drain_ns', 'pending_scopes',
-                'truncated_scopes', 'closing_rejected_scopes')
+DRAIN_COUNTS = (
+    'scope_drain_timeout_ms',
+    'scope_drain_ns',
+    'pending_scopes',
+    'truncated_scopes',
+    'closing_rejected_scopes',
+)
 
 
 @dataclass(slots=True)
@@ -41,8 +68,11 @@ class Findings:
             self.samples.append({'check': check, 'detail': detail})
 
     def result(self):
-        return {'count': sum(self.counts.values()), 'by_check': dict(self.counts),
-                'samples': self.samples}
+        return {
+            'count': sum(self.counts.values()),
+            'by_check': dict(self.counts),
+            'samples': self.samples,
+        }
 
 
 def _integer(value, maximum=(1 << 64) - 1):
@@ -69,9 +99,12 @@ def validate_format(data):
         for key in ('ns', 'tid', 'id', 'parent', 'a', 'b'):
             if not _integer(event.get(key)):
                 raise ValueError(f'event {index}: invalid {key}')
-        if (type(event.get('worker')) is not int or event['worker'] < -1 or
-                event.get('ph') not in ('B', 'E', 'i') or
-                not isinstance(event.get('kind'), str)):
+        if (
+            type(event.get('worker')) is not int
+            or event['worker'] < -1
+            or event.get('ph') not in ('B', 'E', 'i')
+            or not isinstance(event.get('kind'), str)
+        ):
             raise ValueError(f'event {index}: invalid worker, phase, or kind')
     if not _integer(data.get('dropped_events', 0)):
         raise ValueError('invalid dropped_events')
@@ -119,12 +152,17 @@ def interval_oracle(spans, tasks):
             excess += count - 1
             if len(duplicate_sample) < 16:
                 duplicate_sample.append({'index': index, 'count': count})
-    return {'status': 'pass' if not (invalid or missing or duplicate) else 'fail',
-            'intervals': len(spans), 'missing_indices': missing,
-            'duplicate_indices': duplicate, 'excess_visits': excess,
-            'invalid_intervals': invalid_count,
-            'invalid_interval_samples': invalid, 'missing_samples': missing_sample,
-            'duplicate_samples': duplicate_sample}
+    return {
+        'status': 'pass' if not (invalid or missing or duplicate) else 'fail',
+        'intervals': len(spans),
+        'missing_indices': missing,
+        'duplicate_indices': duplicate,
+        'excess_visits': excess,
+        'invalid_intervals': invalid_count,
+        'invalid_interval_samples': invalid,
+        'missing_samples': missing_sample,
+        'duplicate_samples': duplicate_sample,
+    }
 
 
 def union_time(spans):
@@ -143,9 +181,17 @@ def union_time(spans):
     return total + (end - start if start is not None else 0)
 
 
-def audit(data, source='<memory>'):
-    validate_format(data)
-    errors, unverified = Findings(), Findings()
+@dataclass(slots=True)
+class TraceIndex:
+    spans: list[Span]
+    instants: list[dict]
+    by_id: dict
+    specs: dict
+    splits: dict
+    event_counts: Counter
+
+
+def _check_recording(data, errors, unverified):
     if data.get('mode') not in KNOWN_MODES:
         unverified.add('mode', f"unknown mode {data.get('mode')!r}")
     if 'oracle_ok' not in data:
@@ -161,11 +207,14 @@ def audit(data, source='<memory>'):
             errors.add('recording_' + key, data[key])
     if data.get('closing_rejected_scopes'):
         unverified.add('closing_rejected_scopes', data['closing_rejected_scopes'])
+
+
+def _index_events(events, errors):
     stacks, last_ns, by_id = defaultdict(list), {}, {}
     spans, instants = [], []
     specs, splits = {}, {}
     event_counts = Counter()
-    for event in data['events']:
+    for event in events:
         tid, ident, kind = event['tid'], event['id'], event['kind']
         event_counts[kind] += 1
         if event['ns'] < last_ns.get(tid, 0):
@@ -178,8 +227,14 @@ def audit(data, source='<memory>'):
             else:
                 by_id[ident] = span
             if stacks[tid] and event['parent'] != stacks[tid][-1].event['id']:
-                errors.add('scope_parent', {'id': ident, 'recorded': event['parent'],
-                                           'stack_parent': stacks[tid][-1].event['id']})
+                errors.add(
+                    'scope_parent',
+                    {
+                        'id': ident,
+                        'recorded': event['parent'],
+                        'stack_parent': stacks[tid][-1].event['id'],
+                    },
+                )
             stacks[tid].append(span)
             spans.append(span)
         elif event['ph'] == 'E':
@@ -201,9 +256,14 @@ def audit(data, source='<memory>'):
     for stack in stacks.values():
         for span in stack:
             errors.add('incomplete_scope', {'id': span.event['id'], 'kind': span.event['kind']})
+    return TraceIndex(spans, instants, by_id, specs, splits, event_counts)
 
-    waves = sorted((span for span in spans if span.event['kind'] == 'wave'),
-                   key=lambda span: span.event['ns'])
+
+def _group_waves(data, trace, errors, unverified):
+    waves = sorted(
+        (span for span in trace.spans if span.event['kind'] == 'wave'),
+        key=lambda span: span.event['ns'],
+    )
     if len(waves) != data['iterations']:
         errors.add('wave_count', {'expected': data['iterations'], 'recorded': len(waves)})
     if [wave.event['a'] for wave in waves] != list(range(data['iterations'])):
@@ -216,81 +276,110 @@ def audit(data, source='<memory>'):
     starts = [wave.event['ns'] for wave in waves]
     wave_spans, wave_events = [[] for _ in waves], [[] for _ in waves]
 
-    def wave_index(ns, end=None):
+    def wave_index(ns):
         index = bisect_right(starts, ns) - 1
         if index < 0:
             return None
         wave = waves[index]
-        if wave.end is None or ns > wave.end or (end is not None and end > wave.end):
+        if wave.end is None or ns > wave.end:
             return None
         return index
 
-    for span in spans:
+    for span in trace.spans:
         if span.event['kind'] == 'wave':
             continue
         index = wave_index(span.event['ns'])
         if index is None:
             if span.event['kind'] in ('callback', 'chunk'):
-                errors.add('work_outside_wave', {'id': span.event['id'], 'kind': span.event['kind']})
+                errors.add(
+                    'work_outside_wave', {'id': span.event['id'], 'kind': span.event['kind']}
+                )
             else:
-                unverified.add('scope_outside_wave', {'id': span.event['id'], 'kind': span.event['kind']})
+                unverified.add(
+                    'scope_outside_wave', {'id': span.event['id'], 'kind': span.event['kind']}
+                )
         else:
             wave_spans[index].append(span)
-            if (span.event['kind'] in ('callback', 'chunk') and span.end is not None and
-                    span.end > waves[index].end):
+            if (
+                span.event['kind'] in ('callback', 'chunk')
+                and span.end is not None
+                and span.end > waves[index].end
+            ):
                 errors.add('work_after_wave', {'id': span.event['id'], 'kind': span.event['kind']})
-    for event in instants:
+    for event in trace.instants:
         index = wave_index(event['ns'])
         if index is not None:
             wave_events[index].append(event)
-        elif event['kind'] in PHASE_ALIASES or event['kind'] in ('split', 'activate', 'activate_mask'):
+        elif event['kind'] in PHASE_ALIASES or event['kind'] in (
+            'split',
+            'activate',
+            'activate_mask',
+        ):
             errors.add('event_outside_wave', {'id': event['id'], 'kind': event['kind']})
+    return zip(waves, wave_spans, wave_events)
 
+
+def _check_callbacks(trace, errors, unverified):
     # Every callback must name the actual recorded chunk/range on its native lane.
-    for span in spans:
+    for span in trace.spans:
         event = span.event
         if event['kind'] != 'callback':
             continue
-        parent = by_id.get(event['parent'])
+        parent = trace.by_id.get(event['parent'])
         if parent is None:
             unverified.add('callback_parent', {'id': event['id'], 'parent': event['parent']})
-        elif (parent.event['kind'] not in ('chunk', 'range') or
-              parent.event['tid'] != event['tid'] or
-              not parent.event['a'] <= event['a'] < event['b'] <= parent.event['b'] or
-              parent.event['ns'] > event['ns'] or
-              (parent.end is not None and span.end is not None and span.end > parent.end)):
+        elif (
+            parent.event['kind'] not in ('chunk', 'range')
+            or parent.event['tid'] != event['tid']
+            or not parent.event['a'] <= event['a'] < event['b'] <= parent.event['b']
+            or parent.event['ns'] > event['ns']
+            or (parent.end is not None and span.end is not None and span.end > parent.end)
+        ):
             errors.add('callback_containment', {'id': event['id'], 'parent': event['parent']})
         if event['b'] != event['a'] + 1:
             errors.add('callback_width', {'id': event['id'], 'range': [event['a'], event['b']]})
 
-    discarded_ids = {event['id'] for event in instants if event['kind'] == 'discard'}
-    for ident, split in splits.items():
-        donor = by_id.get(split['parent'])
+
+def _check_transfers(trace, errors, unverified):
+    discarded_ids = {event['id'] for event in trace.instants if event['kind'] == 'discard'}
+    for ident, split in trace.splits.items():
+        donor = trace.by_id.get(split['parent'])
         if donor is None or donor.event['kind'] != 'range':
             unverified.add('split_donor', {'id': ident, 'parent': split['parent']})
-        elif (not donor.event['a'] <= split['a'] < split['b'] <= donor.event['b'] or
-              split['ns'] < donor.event['ns'] or
-              (donor.end is not None and split['ns'] > donor.end)):
+        elif (
+            not donor.event['a'] <= split['a'] < split['b'] <= donor.event['b']
+            or split['ns'] < donor.event['ns']
+            or (donor.end is not None and split['ns'] > donor.end)
+        ):
             errors.add('split_bounds', {'id': ident, 'donor': split['parent']})
-        spec = specs.get(ident)
+        spec = trace.specs.get(ident)
         if spec is None:
             unverified.add('split_specification', ident)
         elif (split['a'], split['b']) != (spec['a'], spec['b']):
             errors.add('split_specification', ident)
-        if ident not in by_id and ident not in discarded_ids:
+        if ident not in trace.by_id and ident not in discarded_ids:
             unverified.add('split_delivery', ident)
-    for event in instants:
+    for event in trace.instants:
         if event['kind'] != 'steal_range':
             continue
-        split = splits.get(event['id'])
-        donor = by_id.get(split['parent']) if split else None
+        split = trace.splits.get(event['id'])
+        donor = trace.by_id.get(split['parent']) if split else None
         if split is None or donor is None:
             unverified.add('range_theft_donor', event['id'])
         elif donor.event['worker'] != event['a'] or event['worker'] != event['b']:
-            errors.add('range_theft_donor', {'id': event['id'], 'victim': event['a'],
-                                            'donor_worker': donor.event['worker'],
-                                            'recipient': event['b'], 'worker': event['worker']})
+            errors.add(
+                'range_theft_donor',
+                {
+                    'id': event['id'],
+                    'victim': event['a'],
+                    'donor_worker': donor.event['worker'],
+                    'recipient': event['b'],
+                    'worker': event['worker'],
+                },
+            )
 
+
+def _execution_resolver(by_id, errors):
     execution_cache = {}
 
     def execution(span):
@@ -314,94 +403,191 @@ def audit(data, source='<memory>'):
         execution_cache[ident] = current
         return current
 
-    results = []
-    for index, wave in enumerate(waves):
-        groups = defaultdict(list)
-        for span in wave_spans[index]:
-            groups[span.event['kind']].append(span)
-        calls, chunks, ranges = groups['callback'], groups['chunk'], groups['range']
-        events = wave_events[index]
-        counts = Counter(event['kind'] for event in events)
-        callbacks = interval_oracle(calls, data['tasks']) if calls else {'status': 'unverified', 'reason': 'callbacks were not recorded'}
-        if not calls:
-            unverified.add('callback_coverage', {'wave': wave.event['a'], 'reason': 'callbacks absent'})
-        elif callbacks['status'] == 'fail':
-            errors.add('callback_coverage', wave.event['a'])
-        fixed = data.get('mode') in FIXED_MODES
-        blocks = chunks or (ranges if fixed else [])
-        coverage = interval_oracle(blocks, data['tasks']) if blocks else {'status': 'unverified', 'reason': 'no executed chunks or known fixed ranges'}
-        if not blocks:
-            unverified.add('executed_range_coverage', wave.event['a'])
-        elif coverage['status'] == 'fail':
-            errors.add('executed_range_coverage', wave.event['a'])
-        initial = []
-        for span in ranges:
-            envelope = execution(span)
-            if envelope.event['id'] not in splits:
-                initial.append({'id': span.event['id'], 'tid': span.event['tid'],
-                                'worker': span.event['worker'], 'range': [span.event['a'], span.event['b']],
-                                'start_from_wave_ns': span.event['ns'] - wave.event['ns']})
-            else:
-                split = splits[envelope.event['id']]
-                if (span.event['a'], span.event['b']) != (split['a'], split['b']):
-                    errors.add('split_execution_range', span.event['id'])
-        busy_source = calls or blocks
-        lanes = defaultdict(list)
-        for span in busy_source:
-            lanes[span.event['tid']].append(span)
-        busy = []
-        for tid, lane_spans in sorted(lanes.items()):
-            busy.append({'tid': tid, 'workers': sorted({span.event['worker'] for span in lane_spans}),
-                         'useful_busy_ns': union_time(lane_spans),
-                         'callbacks': sum(span.event['kind'] == 'callback' for span in lane_spans)})
-        deliveries = groups['resident'] + groups['mask_task']
-        delivery_times = [span.event['ns'] for span in deliveries]
-        last_callback = max((span.end for span in calls if span.end is not None), default=None)
-        phase_events = [event for event in events if event['kind'] in PHASE_ALIASES]
-        phase_events.sort(key=lambda event: event['ns'])
-        split_callbacks = Counter(execution(span).event['id'] for span in calls)
-        wave_splits = [event for event in events if event['kind'] == 'split']
-        split_details = [{'id': event['id'], 'donor_range_id': event['parent'],
-                          'range': [event['a'], event['b']], 'offset_ns': event['ns'] - wave.event['ns'],
-                          'direct_callbacks': split_callbacks[event['id']]} for event in wave_splits[:64]]
-        publication_times = [event['ns'] for event in events if event['kind'] in ('activate', 'activate_mask')]
-        owner_times = [item['start_from_wave_ns'] for item in initial]
-        results.append({'wave': wave.event['a'], 'duration_ns': None if wave.end is None else wave.end - wave.event['ns'],
-                        'callback_coverage': callbacks, 'executed_range_coverage': coverage,
-                        'coverage_source': 'chunk' if chunks else 'fixed_range' if fixed and ranges else None,
-                        'initial_ranges': sorted(initial, key=lambda item: item['start_from_wave_ns']),
-                        'event_counts': dict(counts), 'thefts': counts['steal_range'] + counts['steal_queue'],
-                        'defers': counts['defer'], 'activations': counts['activate'] + counts['activate_mask'],
-                        'activation_spread_ns': max(delivery_times) - min(delivery_times) if delivery_times else None,
-                        'activation_spread_source': 'resident_or_mask_task_begin',
-                        'activation_publication_spread_ns': max(publication_times) - min(publication_times) if publication_times else None,
-                        'initial_owner_start_spread_ns': max(owner_times) - min(owner_times) if owner_times else None,
-                        'useful_splits': sum(split_callbacks[event['id']] > 0 for event in wave_splits),
-                        'useful_splits_definition': 'split child task directly recorded at least one callback',
-                        'split_details_first_64': split_details,
-                        'last_callback_to_wave_end_ns': wave.end - last_callback if wave.end is not None and last_callback is not None else None,
-                        'envelopes_ending_after_wave': sum(span.end is not None and wave.end is not None and span.end > wave.end
-                                                           for span in wave_spans[index] if span.event['kind'] in ('task', 'resident', 'range', 'mask_task')),
-                        'useful_busy_source': 'callback' if calls else 'chunk_or_fixed_range' if blocks else None,
-                        'useful_busy_by_native_thread': busy,
-                        'phases': [{'kind': event['kind'], 'stage': PHASE_ALIASES[event['kind']], 'offset_ns': event['ns'] - wave.event['ns'],
-                                    'tid': event['tid'], 'worker': event['worker'], 'id': event['id'],
-                                    'parent': event['parent'], 'a': event['a'], 'b': event['b']} for event in phase_events],
-                        'phase_gaps': [{'from': left['kind'], 'to': right['kind'], 'duration_ns': right['ns'] - left['ns']}
-                                       for left, right in zip(phase_events, phase_events[1:])]})
+    return execution
+
+
+def _busy_by_lane(spans):
+    lanes = defaultdict(list)
+    for span in spans:
+        lanes[span.event['tid']].append(span)
+    busy = []
+    for tid, lane_spans in sorted(lanes.items()):
+        busy.append(
+            {
+                'tid': tid,
+                'workers': sorted({span.event['worker'] for span in lane_spans}),
+                'useful_busy_ns': union_time(lane_spans),
+                'callbacks': sum(span.event['kind'] == 'callback' for span in lane_spans),
+            }
+        )
+    return busy
+
+
+def _initial_ranges(ranges, wave_start, splits, execution, errors):
+    initial = []
+    for span in ranges:
+        envelope = execution(span)
+        if envelope.event['id'] not in splits:
+            initial.append(
+                {
+                    'id': span.event['id'],
+                    'tid': span.event['tid'],
+                    'worker': span.event['worker'],
+                    'range': [span.event['a'], span.event['b']],
+                    'start_from_wave_ns': span.event['ns'] - wave_start,
+                }
+            )
+        else:
+            split = splits[envelope.event['id']]
+            if (span.event['a'], span.event['b']) != (split['a'], split['b']):
+                errors.add('split_execution_range', span.event['id'])
+    return initial
+
+
+def _spread(times):
+    return max(times) - min(times) if times else None
+
+
+def _wave_report(data, recording, splits, execution, errors, unverified):
+    wave, spans, events = recording
+    groups = defaultdict(list)
+    for span in spans:
+        groups[span.event['kind']].append(span)
+    calls, chunks, ranges = groups['callback'], groups['chunk'], groups['range']
+    counts = Counter(event['kind'] for event in events)
+    callbacks = (
+        interval_oracle(calls, data['tasks'])
+        if calls
+        else {'status': 'unverified', 'reason': 'callbacks were not recorded'}
+    )
+    if not calls:
+        unverified.add('callback_coverage', {'wave': wave.event['a'], 'reason': 'callbacks absent'})
+    elif callbacks['status'] == 'fail':
+        errors.add('callback_coverage', wave.event['a'])
+    fixed = data.get('mode') in FIXED_MODES
+    blocks = chunks or (ranges if fixed else [])
+    coverage = (
+        interval_oracle(blocks, data['tasks'])
+        if blocks
+        else {'status': 'unverified', 'reason': 'no executed chunks or known fixed ranges'}
+    )
+    if not blocks:
+        unverified.add('executed_range_coverage', wave.event['a'])
+    elif coverage['status'] == 'fail':
+        errors.add('executed_range_coverage', wave.event['a'])
+    initial = _initial_ranges(ranges, wave.event['ns'], splits, execution, errors)
+
+    deliveries = groups['resident'] + groups['mask_task']
+    delivery_times = [span.event['ns'] for span in deliveries]
+    last_callback = max((span.end for span in calls if span.end is not None), default=None)
+    phase_events = [event for event in events if event['kind'] in PHASE_ALIASES]
+    phase_events.sort(key=lambda event: event['ns'])
+    split_callbacks = Counter(execution(span).event['id'] for span in calls)
+    wave_splits = [event for event in events if event['kind'] == 'split']
+    split_details = [
+        {
+            'id': event['id'],
+            'donor_range_id': event['parent'],
+            'range': [event['a'], event['b']],
+            'offset_ns': event['ns'] - wave.event['ns'],
+            'direct_callbacks': split_callbacks[event['id']],
+        }
+        for event in wave_splits[:64]
+    ]
+    publication_times = [
+        event['ns'] for event in events if event['kind'] in ('activate', 'activate_mask')
+    ]
+    owner_times = [item['start_from_wave_ns'] for item in initial]
+    return {
+        'wave': wave.event['a'],
+        'duration_ns': None if wave.end is None else wave.end - wave.event['ns'],
+        'callback_coverage': callbacks,
+        'executed_range_coverage': coverage,
+        'coverage_source': 'chunk' if chunks else 'fixed_range' if fixed and ranges else None,
+        'initial_ranges': sorted(initial, key=lambda item: item['start_from_wave_ns']),
+        'event_counts': dict(counts),
+        'thefts': counts['steal_range'] + counts['steal_queue'],
+        'defers': counts['defer'],
+        'activations': counts['activate'] + counts['activate_mask'],
+        'activation_spread_ns': _spread(delivery_times),
+        'activation_spread_source': 'resident_or_mask_task_begin',
+        'activation_publication_spread_ns': _spread(publication_times),
+        'initial_owner_start_spread_ns': _spread(owner_times),
+        'useful_splits': sum(split_callbacks[event['id']] > 0 for event in wave_splits),
+        'useful_splits_definition': 'split child task directly recorded at least one callback',
+        'split_details_first_64': split_details,
+        'last_callback_to_wave_end_ns': wave.end - last_callback
+        if wave.end is not None and last_callback is not None
+        else None,
+        'envelopes_ending_after_wave': sum(
+            span.end is not None and wave.end is not None and span.end > wave.end
+            for span in spans
+            if span.event['kind'] in ('task', 'resident', 'range', 'mask_task')
+        ),
+        'useful_busy_source': 'callback' if calls else 'chunk_or_fixed_range' if blocks else None,
+        'useful_busy_by_native_thread': _busy_by_lane(calls or blocks),
+        'phases': [
+            {
+                'kind': event['kind'],
+                'stage': PHASE_ALIASES[event['kind']],
+                'offset_ns': event['ns'] - wave.event['ns'],
+                'tid': event['tid'],
+                'worker': event['worker'],
+                'id': event['id'],
+                'parent': event['parent'],
+                'a': event['a'],
+                'b': event['b'],
+            }
+            for event in phase_events
+        ],
+        'phase_gaps': [
+            {'from': left['kind'], 'to': right['kind'], 'duration_ns': right['ns'] - left['ns']}
+            for left, right in zip(phase_events, phase_events[1:])
+        ],
+    }
+
+
+def audit(data, source='<memory>'):
+    validate_format(data)
+    errors, unverified = Findings(), Findings()
+    _check_recording(data, errors, unverified)
+    trace = _index_events(data['events'], errors)
+    waves = _group_waves(data, trace, errors, unverified)
+    _check_callbacks(trace, errors, unverified)
+    _check_transfers(trace, errors, unverified)
+
+    execution = _execution_resolver(trace.by_id, errors)
+    results = [
+        _wave_report(data, recording, trace.splits, execution, errors, unverified)
+        for recording in waves
+    ]
     totals = Counter()
     for lane in data.get('thread_counters', []):
         totals.update({key: value for key, value in lane.items() if key != 'tid'})
-    return {'source': str(source), 'status': 'fail' if errors.counts else 'unverified' if unverified.counts else 'pass',
-            'mode': data.get('mode'), 'workload': data.get('workload'), 'tasks': data['tasks'],
-            'workers': data.get('workers'), 'iterations': data['iterations'], 'events': len(data['events']),
-            'instrumented': data.get('instrumented'), 'comparable_speedup': False,
-            'dropped_events': data.get('dropped_events'), 'errors': errors.result(),
-            'scope_drain': {key: data[key] for key in (*DRAIN_COUNTS, 'scope_drain_timed_out') if key in data},
-            'counter_scope': 'entire_recording', 'aggregate_counters': dict(totals),
-            'thread_counters': data.get('thread_counters', []),
-            'unverified': unverified.result(), 'scope_count': len(spans),
-            'event_counts': dict(event_counts), 'waves': results}
+    return {
+        'source': str(source),
+        'status': 'fail' if errors.counts else 'unverified' if unverified.counts else 'pass',
+        'mode': data.get('mode'),
+        'workload': data.get('workload'),
+        'tasks': data['tasks'],
+        'workers': data.get('workers'),
+        'iterations': data['iterations'],
+        'events': len(data['events']),
+        'instrumented': data.get('instrumented'),
+        'comparable_speedup': False,
+        'dropped_events': data.get('dropped_events'),
+        'errors': errors.result(),
+        'scope_drain': {
+            key: data[key] for key in (*DRAIN_COUNTS, 'scope_drain_timed_out') if key in data
+        },
+        'counter_scope': 'entire_recording',
+        'aggregate_counters': dict(totals),
+        'thread_counters': data.get('thread_counters', []),
+        'unverified': unverified.result(),
+        'scope_count': len(trace.spans),
+        'event_counts': dict(trace.event_counts),
+        'waves': results,
+    }
 
 
 def main(argv=None):
@@ -418,7 +604,13 @@ def main(argv=None):
             reports.append({'source': str(path), 'status': 'unverified', 'error': str(error)})
     json.dump({'schema': 'oox-scheduler-audit-v1', 'reports': reports}, sys.stdout, indent=2)
     sys.stdout.write('\n')
-    return 1 if any(report['status'] == 'fail' for report in reports) else 2 if any(report['status'] == 'unverified' for report in reports) else 0
+    return (
+        1
+        if any(report['status'] == 'fail' for report in reports)
+        else 2
+        if any(report['status'] == 'unverified' for report in reports)
+        else 0
+    )
 
 
 if __name__ == '__main__':

@@ -85,19 +85,20 @@ struct __attribute__((aligned(64))) RapidStart : tbb::detail::padded<mask1>, tbb
 #ifdef OOX_SCHEDULER_TRACE
         OOX_SCHED_WORKER(0);
         for (size_t slot = 0; slot < MAX_THREADS; ++slot) {
-            if ((mask_snapshot | 1) & (mask_t(1) << slot)) {
-                trace_ids[slot] = ::oox::scheduler_trace::NextId();
-                OOX_SCHED_EVENT("activate_mask", trace_ids[slot], slot, mask_snapshot,
-                                ::oox::scheduler_trace::Current());
-            }
+          if ((mask_snapshot | 1) & (mask_t(1) << slot)) {
+            trace_ids[slot] = ::oox::scheduler_trace::NextId();
+            OOX_SCHED_EVENT(
+                "activate_mask", trace_ids[slot], slot, mask_snapshot,
+                ::oox::scheduler_trace::Current());
+          }
         }
 #endif
         run_mask.store(mask_snapshot|1, std::memory_order_release);
         _clevict(&finish_mask, _MM_HINT_T0);
 
         {
-            OOX_SCHED_SCOPE("mask_task", trace_ids[0]);
-            f->run(0, mask_snapshot);
+          OOX_SCHED_SCOPE("mask_task", trace_ids[0]);
+          f->run(0, mask_snapshot);
         }
         tbb::detail::spin_wait_until_eq(finish_mask, mask_snapshot);
     }
@@ -113,10 +114,10 @@ struct __attribute__((aligned(64))) RapidStart : tbb::detail::padded<mask1>, tbb
                 mask_t r = global.run_mask.load(std::memory_order_acquire);
                 do {
                     if(r&bit) {
-                        {
-                            OOX_SCHED_SCOPE("mask_task", global.trace_ids[slot]);
-                            global.func_ptr->run(slot, r);
-                        }
+                      {
+                        OOX_SCHED_SCOPE("mask_task", global.trace_ids[slot]);
+                        global.func_ptr->run(slot, r);
+                      }
                         global.finish_mask.fetch_or(bit);
                         _clevict(&global.finish_mask, _MM_HINT_T1);
                     }
@@ -132,10 +133,10 @@ struct __attribute__((aligned(64))) RapidStart : tbb::detail::padded<mask1>, tbb
                     tbb::detail::spin_wait_while_eq(global.run_mask, 0U);
                     r = global.run_mask;
                     if(r&bit) {
-                        {
-                            OOX_SCHED_SCOPE("mask_task", global.trace_ids[slot]);
-                            global.func_ptr->run(slot, r);
-                        }
+                      {
+                        OOX_SCHED_SCOPE("mask_task", global.trace_ids[slot]);
+                        global.func_ptr->run(slot, r);
+                      }
                         global.finish_mask.fetch_or(bit);
                         _clevict(&global.finish_mask, _MM_HINT_T1);
                     }

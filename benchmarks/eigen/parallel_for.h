@@ -140,16 +140,17 @@ inline void InitParallel(size_t threadsNum) {
 #ifdef TBB_MODE
   {
     // Validate the requested limit without retaining state if the arena rejects it.
-    tbb::global_control proposedLimit(
-        tbb::global_control::max_allowed_parallelism, threadsNum);
+    tbb::global_control proposedLimit(tbb::global_control::max_allowed_parallelism, threadsNum);
     // Every warmup iteration blocks until all requested participants enter.
     // A global control is only a ceiling; it cannot enlarge the active arena.
     const size_t capacity = std::min(
         static_cast<size_t>(tbb::this_task_arena::max_concurrency()),
         tbb::global_control::active_value(tbb::global_control::max_allowed_parallelism));
-    if (threadsNum > capacity)
-      throw std::invalid_argument("TBB warmup requested " + std::to_string(threadsNum) +
-          " participants, but the active arena/control limit is " + std::to_string(capacity));
+    if (threadsNum > capacity) {
+      throw std::invalid_argument(
+          "TBB warmup requested " + std::to_string(threadsNum)
+          + " participants, but the active arena/control limit is " + std::to_string(capacity));
+    }
   }
 #ifndef OOX_EVAL_UNPINNED
   static PinningObserver pinner; // just init observer

@@ -45,12 +45,12 @@ void ReportSchedulerMetrics([[maybe_unused]] benchmark::State &state,
       after.idle_nanoseconds - before.idle_nanoseconds;
 #endif
 #ifdef RAPID_AUTO_MODE
-  const auto &calibration = rapid_auto_eval::GetRuntime().Calibration();
+  const auto &calibration                = rapid_auto_eval::GetRuntime().Calibration();
   state.counters["rapid_resident_limit"] = EigenPool().ResidentLimit();
-  state.counters["rapid_background_residents"] = EigenPool().ResidentCapacity(
-      {0, static_cast<unsigned>(EigenPool().NumThreads())});
-  state.counters["rapid_calibration_ns"] = calibration.elapsed_ns;
-  state.counters["rapid_calibration_trials"] = calibration.trials.size();
+  state.counters["rapid_background_residents"] =
+      EigenPool().ResidentCapacity({0, static_cast<unsigned>(EigenPool().NumThreads())});
+  state.counters["rapid_calibration_ns"]               = calibration.elapsed_ns;
+  state.counters["rapid_calibration_trials"]           = calibration.trials.size();
   state.counters["rapid_calibration_budget_exhausted"] = calibration.budget_exhausted;
 #endif
 }

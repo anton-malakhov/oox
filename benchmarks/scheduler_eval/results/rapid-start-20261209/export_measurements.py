@@ -11,19 +11,45 @@ from pathlib import Path
 
 CAMPAIGN = "round3-20261208"
 DESIGN_FIELDS = (
-    "id", "workers", "blocks", "mirrored", "seed", "cpu_list", "cpu_max",
-    "cpuset", "affinity", "minimum_ms", "grid", "call_count", "resident_controls",
+    "id",
+    "workers",
+    "blocks",
+    "mirrored",
+    "seed",
+    "cpu_list",
+    "cpu_max",
+    "cpuset",
+    "affinity",
+    "minimum_ms",
+    "grid",
+    "call_count",
+    "resident_controls",
     "sha256",
 )
 SUMMARY_FILES = (
-    "static-four-combo-micro.csv", "four-smallest-cells.csv",
-    "four-smallest-p4-holdout-cells.csv", "historical-refresh-arithmetic-summary.csv",
-    "static-external-yield-transfer.csv", "transport-wait-contrasts.csv",
-    "transport-crossover-refined-pairs.csv", "four-isolated-app-timing-summary.json",
+    "static-four-combo-micro.csv",
+    "four-smallest-cells.csv",
+    "four-smallest-p4-holdout-cells.csv",
+    "historical-refresh-arithmetic-summary.csv",
+    "static-external-yield-transfer.csv",
+    "transport-wait-contrasts.csv",
+    "transport-crossover-refined-pairs.csv",
+    "four-isolated-app-timing-summary.json",
 )
 COLUMNS = (
-    "experiment", "process", "utc", "workers", "block", "position", "mode",
-    "case", "calls", "wall_ns", "wall_unit", "cpu_ns", "p95_window_ns",
+    "experiment",
+    "process",
+    "utc",
+    "workers",
+    "block",
+    "position",
+    "mode",
+    "case",
+    "calls",
+    "wall_ns",
+    "wall_unit",
+    "cpu_ns",
+    "p95_window_ns",
 )
 
 
@@ -58,16 +84,30 @@ def export(campaign_root, output):
                     if not receipt["success"]:
                         continue
                     data = receipt["data"]
-                    if (receipt["experiment"] != name or data.get("instrumented", False)
-                            or receipt["binary_sha256"] != manifest["sha256"][receipt["mode"]]):
+                    if (
+                        receipt["experiment"] != name
+                        or data.get("instrumented", False)
+                        or receipt["binary_sha256"] != manifest["sha256"][receipt["mode"]]
+                    ):
                         raise ValueError(f"unexpected benchmark receipt {path}")
                     for case in data["cases"]:
-                        writer.writerow([
-                            name, receipt["id"], receipt["time_utc"], receipt["workers"],
-                            receipt["block"], receipt["order"], receipt["mode"],
-                            case["case"], case["calls"], case["ns"], receipt["wall_time_unit"],
-                            case.get("cpu_ns", ""), p95_window(case, data),
-                        ])
+                        writer.writerow(
+                            [
+                                name,
+                                receipt["id"],
+                                receipt["time_utc"],
+                                receipt["workers"],
+                                receipt["block"],
+                                receipt["order"],
+                                receipt["mode"],
+                                case["case"],
+                                case["calls"],
+                                case["ns"],
+                                receipt["wall_time_unit"],
+                                case.get("cpu_ns", ""),
+                                p95_window(case, data),
+                            ]
+                        )
                         cases += 1
                     count += 1
                 if count != int(row["passed"]):
@@ -78,8 +118,17 @@ def export(campaign_root, output):
                 designs[name] = design
                 processes += count
     with (output / "manifest.json").open("w") as stream:
-        json.dump({"study": CAMPAIGN, "processes": processes, "observations": cases,
-                   "experiments": designs}, stream, indent=2, sort_keys=True)
+        json.dump(
+            {
+                "study": CAMPAIGN,
+                "processes": processes,
+                "observations": cases,
+                "experiments": designs,
+            },
+            stream,
+            indent=2,
+            sort_keys=True,
+        )
         stream.write("\n")
     for filename in SUMMARY_FILES:
         (output / filename).write_text((campaign / "analysis" / filename).read_text())
