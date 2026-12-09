@@ -225,6 +225,7 @@ void wait();
 void cancel();
 template <bool ThrowOnCancellation = true> wait_status wait_for_all_status();
 void wait_for_all(const var<T, CanThrow>&);
+void wait(const var<T, CanThrow>&);
 [[nodiscard]] T wait_and_get(var<T, CanThrow>&);
 [[nodiscard]] T wait_and_get(var<T, CanThrow>&&);
 
@@ -234,10 +235,15 @@ void wait() const;
 void cancel() noexcept;
 template <bool ThrowOnCancellation = true> wait_status wait_for_all_status() const;
 void wait_for_all(const shared_var<T, CanThrow>&);
+void wait(const shared_var<T, CanThrow>&);
 [[nodiscard]] T wait_and_get(const shared_var<T, CanThrow>&);
 
 } // namespace oox
 ```
+
+`oox::wait(v)` waits for completion and propagates failures like
+`oox::wait_for_all(v)` without reading or copying the value. Use
+`oox::wait_and_get(v)` when the caller needs the result.
 
 `CanThrow` (with `OOX_EXCEPTIONS_ENABLED=ON`) adds exception-aware state
 machinery: failed tasks propagate through the graph and `get()` rethrows.

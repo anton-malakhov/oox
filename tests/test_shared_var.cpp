@@ -248,6 +248,7 @@ testing::AssertionResult life_count_reaches(oox::internal::task_node* task, int 
 
 TEST(SharedVar, ReadyValue) {
     oox::shared_var<int> sv(42);
+    oox::wait(sv);
     EXPECT_EQ(sv.get(), 42);
     EXPECT_EQ(oox::wait_and_get(sv), 42);
 }
@@ -652,6 +653,7 @@ TEST(SharedVar, ThrowingPolicyCopyAssignmentUsesTheConstQualifiedExpression) {
 
 TEST(SharedVar, ThrowingActualCopyConversionPropagates) {
     oox::shared_var<throwing_copy_value, true> value(throwing_copy_value{});
+    EXPECT_NO_THROW(oox::wait(value));
     auto done = oox::run<true>([](throwing_copy_value) noexcept {}, value);
 
     EXPECT_THROW(oox::wait_for_all(done), std::runtime_error);
@@ -684,6 +686,7 @@ TEST(SharedVar, ForwardedProducerExceptionRethrows) {
     }, value);
     gate = 1;
     EXPECT_THROW([[maybe_unused]] auto unexpected_value = value.get(), shared_var_test_error);
+    EXPECT_THROW(oox::wait(value), shared_var_test_error);
     EXPECT_THROW([[maybe_unused]] auto unexpected_value = oox::wait_and_get(dependent), shared_var_test_error);
     EXPECT_FALSE(dependent_ran.load(std::memory_order_relaxed));
 }

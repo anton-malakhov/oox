@@ -137,11 +137,11 @@ inline void parallel_for(size_t first, size_t last, F&& f, long grain, bool) {
 }
 template <typename L, typename R>
 inline void par_do(L&& left, R&& right, bool) {
-  auto task = oox::run([&] { left(); return 0; });
+  auto task = oox::run([&] { left(); });
   right();
   // Nested worker waits require cooperative helping; retain nesting coverage
   // when changing the pool or its queue/completion protocol.
-  [[maybe_unused]] auto left_result = oox::wait_and_get(task);
+  oox::wait(task);
 }
 inline void init_plugin_internal() { InitParallel(GetNumThreads()); }
 template <typename... Fs> void execute_with_scheduler(Fs...) {
