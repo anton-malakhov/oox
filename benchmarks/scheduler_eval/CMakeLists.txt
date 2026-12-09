@@ -284,7 +284,8 @@ if(OOX_SCHEDULER_TRACE_TOOLS)
   if(OOX_TRACE_NODE_EXECUTABLE)
     add_test(NAME scheduler_trace_viewer_model
       COMMAND ${OOX_TRACE_NODE_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/tracing/test_model.js)
-    set_tests_properties(scheduler_trace_viewer_model PROPERTIES LABELS scheduler-trace TIMEOUT 60)
+    set_tests_properties(scheduler_trace_viewer_model PROPERTIES
+      LABELS "scheduler-trace;scheduler-viewer" TIMEOUT 60)
   endif()
 endif()
 
