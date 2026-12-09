@@ -190,6 +190,17 @@ endforeach()
 # Keep the explicit-policy experiment opt-in: do not multiply the full-suite CI
 # matrix. Both sides reuse the calibration workload and the same resident pool.
 if(OOX_SCHEDULER_TRACE_TOOLS AND OOX_ENABLE_EIGEN)
+  if(UNIX)
+    add_executable(measure_native_stream probes/native_stream.cpp)
+    target_link_libraries(measure_native_stream PRIVATE OOX OOX::eigen)
+    set_target_properties(measure_native_stream PROPERTIES OUTPUT_NAME NATIVE_AUTO)
+    list(APPEND OOX_SCHEDULER_TRACE_TARGETS measure_native_stream)
+    add_test(NAME scheduler_native_stream_smoke
+      COMMAND measure_native_stream --call-count 1000 --grid-size 1)
+    set_tests_properties(scheduler_native_stream_smoke PROPERTIES
+      ENVIRONMENT "BENCH_NUM_THREADS=2;OOX_RAPID_RESIDENT_LIMIT=2"
+      LABELS scheduler-trace TIMEOUT 20)
+  endif()
   foreach(policy IN ITEMS Auto Simple Static Affinity)
     string(TOUPPER "${policy}" policy_name)
     foreach(activate IN ITEMS 0 1)
