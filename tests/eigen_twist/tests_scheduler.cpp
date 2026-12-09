@@ -27,8 +27,9 @@ void OrdinaryTasks() {
 
 void WaitReady(pool::ThreadPool &workers) {
   const pool::DomainId domain{0, static_cast<unsigned>(workers.NumThreads())};
-  while (workers.ResidentAvailableWorkers(domain) < workers.ResidentCapacity(domain))
+  while (workers.ResidentAvailableWorkers(domain) < workers.ResidentCapacity(domain)) {
     sync::this_thread::yield();
+  }
 }
 
 template <typename Launch>
@@ -55,13 +56,15 @@ void OrdinaryAuto() {
 
 template <unsigned threads = 3>
 void ResidentLoops() {
-  pool::ThreadPool workers(threads, false, true, pool::WorkerIdleMode::ResidentBusy);
+  pool::ThreadPool       workers(threads, false, true, pool::WorkerIdleMode::ResidentBusy);
   rapid::RapidStartGroup group{&workers, {0, threads}};
   for (unsigned repeat = 0; repeat < 3; ++repeat) {
     WaitReady(workers);
     CheckLoop([&](auto body) {
       rapid::ParallelForResidentRanges(group, 0, 17, [&](size_t first, size_t last) {
-        for (auto i = first; i < last; ++i) body(i);
+        for (auto i = first; i < last; ++i) {
+          body(i);
+        }
       });
     });
   }
@@ -69,17 +72,22 @@ void ResidentLoops() {
 
 void DelayedCohortFinalize() {
   pool::ThreadPool workers(3, false, true, pool::WorkerIdleMode::ResidentBusy);
+
   struct Command final : pool::ResidentTask {
     sync::atomic<unsigned> calls{0};
-    sync::atomic<bool> hold{false};
+    sync::atomic<bool>     hold{false};
+
     void Run(size_t slot) noexcept override {
       TWIST_ASSERT(slot == 1 || slot == 2);
       calls.fetch_add(1);
-      while (hold.load()) sync::this_thread::yield();
+      while (hold.load()) {
+        sync::this_thread::yield();
+      }
     }
   } old_command, new_command;
+
   std::array<unsigned, 2> old_workers{}, new_workers{};
-  sync::atomic<size_t> old_remaining{2}, new_remaining{2};
+  sync::atomic<size_t>    old_remaining{2}, new_remaining{2};
   WaitReady(workers);
   TWIST_ASSERT(workers.ClaimResidentWorkers({0, 3}, old_workers.data(), 2) == 2);
   rapid::ResidentCohort old_cohort(workers, old_workers.data(), 2, old_remaining);
@@ -92,7 +100,9 @@ void DelayedCohortFinalize() {
   new_command.hold.store(true);
   rapid::ResidentCohort new_cohort(workers, new_workers.data(), 2, new_remaining);
   new_cohort.Publish(new_command);
-  while (new_command.calls.load() != 2) sync::this_thread::yield();
+  while (new_command.calls.load() != 2) {
+    sync::this_thread::yield();
+  }
   TWIST_ASSERT(old_cohort.IsComplete());
   TWIST_ASSERT(!new_cohort.IsComplete());
   old_cohort.Finalize();

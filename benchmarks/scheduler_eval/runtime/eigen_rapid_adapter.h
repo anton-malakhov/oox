@@ -8,46 +8,40 @@
 #include "benchmarks/eigen/util.h"
 #include "oox/eigen/rapid_start.h"
 
+#include <chrono>
 #include <cstddef>
 #include <stdexcept>
 #include <utility>
 
 namespace rapid_start_eval {
 
-namespace rapid = oox::detail::eigen_pool::rapid;
-
 class Runtime {
 public:
-  explicit Runtime(std::size_t threads)
-      : threads_(Validate(threads)),
-        group_{&EigenPool(), {0, static_cast<unsigned>(threads_)}} {
+  explicit Runtime(std::size_t threads) : group_(MakeGroup(threads)) {
     eigen_test_support::WaitForResidentWorkers(group_, std::chrono::seconds(5));
-    Run(0, threads_, [](std::size_t) {});
+    Run(0, threads, [](std::size_t) {});
   }
 
-  template <typename F>
+  template <class F>
   void Run(std::size_t from, std::size_t to, F &&func) {
-    if (from >= to) {
-      return;
-    }
-    rapid::ParallelForResidentRanges(group_, from, to,
-        [&](std::size_t first, std::size_t last) {
+    oox::detail::eigen_pool::rapid::ParallelForResidentRanges(
+        group_, from, to, [&](std::size_t first, std::size_t last) {
           OOX_SCHED_SCOPE("range", ::oox::scheduler_trace::NextId(), first, last);
-          for (std::size_t i = first; i < last; ++i)
+          for (std::size_t i = first; i < last; ++i) {
             func(i);
+          }
         });
   }
 
 private:
-  static std::size_t Validate(std::size_t threads) {
-    if (threads == 0 || threads >= (std::size_t{1} << 16))
-      throw std::invalid_argument(
-          "Rapid Start requires between 1 and 65535 workers");
-    return threads;
-  }
+  oox::detail::eigen_pool::rapid::RapidStartGroup group_;
 
-  std::size_t threads_;
-  rapid::RapidStartGroup group_;
+  static oox::detail::eigen_pool::rapid::RapidStartGroup MakeGroup(std::size_t threads) {
+    if (threads == 0 || threads >= (std::size_t{1} << 16)) {
+      throw std::invalid_argument("Rapid Start requires between 1 and 65535 workers");
+    }
+    return {&EigenPool(), {0, static_cast<unsigned>(threads)}};
+  }
 };
 
 inline Runtime &GetRuntime() {
@@ -57,14 +51,14 @@ inline Runtime &GetRuntime() {
 
 } // namespace rapid_start_eval
 
-template <typename F>
-void ParallelFor(std::size_t from, std::size_t to, F &&func,
-                 std::size_t = 1) {
+template <class F>
+void ParallelFor(std::size_t from, std::size_t to, F &&func, std::size_t = 1) {
   rapid_start_eval::GetRuntime().Run(from, to, std::forward<F>(func));
 }
 
 inline void InitParallel(std::size_t threads) {
-  if (threads != static_cast<std::size_t>(GetNumThreads()))
+  if (threads != static_cast<std::size_t>(GetNumThreads())) {
     throw std::invalid_argument("Rapid Start worker-count mismatch");
+  }
   rapid_start_eval::GetRuntime();
 }
