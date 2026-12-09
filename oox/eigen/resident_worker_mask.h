@@ -84,10 +84,13 @@ public:
 
   // The publisher reserves all selected helpers in this word with one CAS.
   // On failure, select again: a helper may have withdrawn or another publisher may have claimed it.
+  template <bool RequireAll = false>
   uint64_t ClaimResidentWord(uint64_t allowed, unsigned first_bit, size_t capacity,
                              unsigned workers) noexcept {
     uint64_t observed = bits_.load(std::memory_order_acquire);
     while (observed & allowed) {
+      if constexpr (RequireAll)
+        if ((observed & allowed) != allowed) return 0;
       const uint64_t selected = ResidentClaimMask(observed & allowed, first_bit, capacity);
       const uint64_t desired = (observed & ~selected) + ClockIncrement(observed, workers);
       if (bits_.compare_exchange_weak(observed, desired, std::memory_order_acq_rel,

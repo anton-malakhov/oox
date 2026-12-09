@@ -437,6 +437,15 @@ public:
     return resident_workers_.Claim(domain.LimitedTo(ResidentLimit()), workers, capacity);
   }
 
+  // Reserve a complete resident prefix before committing to a terminal launch.
+  bool ClaimResidentPrefix(size_t width) noexcept {
+    if (!SupportsPackedResidentCompletion() || width < 2 || width != ResidentLimit() ||
+        resident_workers_.FirstBackgroundWorker() != 1 || CurrentThreadId() != 0)
+      return false;
+    const uint64_t members = (uint64_t{1} << width) - 2;
+    return resident_workers_.Word(0).template ClaimResidentWord<true>(members, 0, width - 1, num_threads_) != 0;
+  }
+
   void PublishResident(ResidentTask &task, scheduler_sync::atomic<size_t> &completion,
                        unsigned worker, size_t slot, uint64_t epoch = 0) noexcept {
     assert(worker < static_cast<unsigned>(num_threads_));
