@@ -36,7 +36,7 @@ TEST(OOXDeathTest, UnexpectedAllocationFailureFailsFast) {
             std::_Exit(0);
         }).detach();
         auto result = oox::run([]() -> int { throw std::bad_alloc{}; });
-        [[maybe_unused]] auto unexpected_value = oox::wait_and_get(result);
+        oox::wait(result);
     }, testing::ExitedWithCode(86), "");
 }
 #endif
@@ -151,6 +151,7 @@ struct throwing_var_assignment_value {
 TEST(OOX, Simple) {
     const oox::var<int> a = oox::run(plus, 2, 3);
     oox::var<int> b = oox::run(plus, 1, a);
+    oox::wait(a);
     ASSERT_EQ(oox::wait_and_get(a), 5);
     ASSERT_EQ(b.get(), 6);
 }
@@ -611,6 +612,7 @@ TEST(OOX, ExceptionExplicitNodeCancelSkipsBody) {
     n.cancel();
     oox::run([](int& g) { g = 1; }, gate);
 
+    EXPECT_THROW(oox::wait(n), oox::cancelled_by_user);
     EXPECT_THROW(oox::wait_for_all(n), oox::cancelled_by_user);
     EXPECT_EQ(ran.load(), 0);
 }
@@ -1187,6 +1189,7 @@ TEST(OOX, ExceptionForwardingReturnsAlreadyFailedVar) {
     auto forwarded = oox::run<true>([&]() -> oox::var<int, true> {
         return std::move(failed);
     });
+    EXPECT_THROW(oox::wait(forwarded), dummy_exception);
     EXPECT_THROW(oox::wait_and_get(forwarded), dummy_exception);
 }
 #endif
