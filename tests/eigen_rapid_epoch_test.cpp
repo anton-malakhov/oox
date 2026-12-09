@@ -73,6 +73,12 @@ struct Hooks {
       std::this_thread::yield();
     }
   }
+
+  static void Rejected(unsigned worker) {
+    if (worker < 64) {
+      rejected.fetch_or(uint64_t{1} << worker);
+    }
+  }
 };
 }
 
@@ -80,11 +86,7 @@ struct Hooks {
 #define OOX_EIGEN_TEST_RESIDENT_BATCH_MASK_READY(word) epoch_test::Hooks::Pause(2)
 #define OOX_EIGEN_TEST_RESIDENT_BATCH_READER(worker, generation)                                   \
   epoch_test::Hooks::Reader(worker, generation)
-#define OOX_EIGEN_TEST_RESIDENT_BATCH_REJECTED(worker)                                             \
-  do {                                                                                             \
-    if ((worker) < 64)                                                                             \
-      epoch_test::Hooks::rejected.fetch_or(uint64_t{1} << (worker));                               \
-  } while (false)
+#define OOX_EIGEN_TEST_RESIDENT_BATCH_REJECTED(worker) epoch_test::Hooks::Rejected(worker)
 #define OOX_EIGEN_TEST_RESIDENT_BATCH_RELEASED(word) ++epoch_test::Hooks::released
 #define OOX_EIGEN_TEST_RESIDENT_ACQUIRED(worker) epoch_test::Hooks::Acquired(worker)
 #include <oox/eigen/rapid_start.h>

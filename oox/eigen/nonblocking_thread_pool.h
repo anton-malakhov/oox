@@ -493,8 +493,9 @@ public:
       if (registered && UsesResidentBusyWait()) {
         // Keep the caller visible as an idle helper without immediately
         // parking on a short resident command's completion.
-        for (unsigned spins = 0; spins < kSpinCount && !ready(); ++spins)
+        for (unsigned spins = 0; spins < kSpinCount && !ready(); ++spins) {
           RelaxResidentWait();
+        }
       }
       if (ready() || cancelled_.load(std::memory_order_acquire)) {
         event.CancelWait();
@@ -772,12 +773,21 @@ private:
       }
     }
 
+    TaskPtr PopDeferred() {
+      if (!resident_deferred.load(std::memory_order_relaxed)) {
+        return nullptr;
+      }
+      auto *task = resident_deferred.exchange(nullptr, std::memory_order_acquire);
+      if (task) {
+        OOX_SCHED_EVENT("take_deferred", task->trace_id, trace_worker);
+      }
+      return task;
+    }
+
     TaskPtr PopFront() {
-      if (resident_deferred.load(std::memory_order_relaxed))
-        if (auto task = resident_deferred.exchange(nullptr, std::memory_order_acquire)) {
-          OOX_SCHED_EVENT("take_deferred", task->trace_id, trace_worker);
-          return task;
-        }
+      if (auto *task = PopDeferred()) {
+        return task;
+      }
       while (auto entry = local_tasks.PopFront())
         if (auto *task = ExtractEntry(entry)) {
           OOX_SCHED_EVENT("take_deque", task->trace_id, trace_worker);
@@ -800,11 +810,9 @@ private:
     }
 
     TaskPtr PopBack(bool force) {
-      if (resident_deferred.load(std::memory_order_relaxed))
-        if (auto task = resident_deferred.exchange(nullptr, std::memory_order_acquire)) {
-          OOX_SCHED_EVENT("take_deferred", task->trace_id, trace_worker);
-          return task;
-        }
+      if (auto *task = PopDeferred()) {
+        return task;
+      }
       TaskPtr task = nullptr;
       mailbox.try_pop(task);
       if (task) OOX_SCHED_EVENT("take_mailbox", task->trace_id, trace_worker);
@@ -1249,9 +1257,10 @@ private:
       if (t) {
         OOX_SCHED_EVENT("steal_queue", t->trace_id, victim, pt->thread_id);
 #ifdef OOX_EIGEN_ENABLE_STATS
-        if (static_cast<int>(victim) != pt->thread_id)
+        if (static_cast<int>(victim) != pt->thread_id) {
           thread_data_[pt->thread_id].statistics.successful_steals.fetch_add(
               1, std::memory_order_relaxed);
+        }
 #endif
         return t;
       }
