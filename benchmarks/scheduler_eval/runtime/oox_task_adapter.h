@@ -42,10 +42,10 @@ void ParallelFor(std::size_t first, std::size_t last, F &&body,
     return scheduler_eval::detail::TaskRange(
         first, last, std::max(grain, std::size_t{1}), &body);
   });
-  // Nested calls rely on the pool's cooperative wait (workers execute queued
-  // work), not a passive OS wait. Re-run nested/saturated-pool tests whenever
-  // queue order, helping, or completion notification changes.
-  [[maybe_unused]] auto result = oox::wait_and_get(done);
+  // During oox::wait, pool workers can run queued tasks to complete nested loops.
+  // Re-run nested/saturated-pool tests whenever queue order, helping, or
+  // completion notification changes.
+  oox::wait(done);
 }
 
 inline void InitParallel(std::size_t threads) {
@@ -54,6 +54,5 @@ inline void InitParallel(std::size_t threads) {
     throw std::runtime_error(
         "OOX_TASKS worker count differs from requested threads; configure "
         "-DOOX_EIGEN_THREADS to match --threads");
-  auto warmup = oox::run([] { return 0; });
-  [[maybe_unused]] auto warmup_result = oox::wait_and_get(warmup);
+  oox::wait(oox::run([] {}));
 }
