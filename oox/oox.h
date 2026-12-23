@@ -2119,9 +2119,6 @@ void wait_for_all(const var<T, CanThrow>& on) {
 }
 
 template<typename T, bool CanThrow>
-void wait(const var<T, CanThrow>& on) { oox::wait_for_all(on); }
-
-template<typename T, bool CanThrow>
 [[nodiscard]] T wait_and_get(const var<T, CanThrow> &ov) {
     auto &v = const_cast<var<T, CanThrow>&>(ov);
     wait_for_all(v);

@@ -287,8 +287,6 @@ wait_status wait_for_all_status(const shared_var<T, CanThrow>& on);
 template <typename T, bool CanThrow>
 void wait_for_all(const shared_var<T, CanThrow>& on);
 template <typename T, bool CanThrow>
-void wait(const shared_var<T, CanThrow>& on);
-template <typename T, bool CanThrow>
 [[nodiscard]] T wait_and_get(const shared_var<T, CanThrow>& sv);
 
 } // namespace oox

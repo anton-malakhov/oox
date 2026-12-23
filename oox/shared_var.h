@@ -656,9 +656,6 @@ void wait_for_all(const shared_var<T, CanThrow>& on) {
 }
 
 template <typename T, bool CanThrow>
-void wait(const shared_var<T, CanThrow>& on) { oox::wait_for_all(on); }
-
-template <typename T, bool CanThrow>
 [[nodiscard]] T wait_and_get(const shared_var<T, CanThrow>& sv) {
     return sv.get();
 }

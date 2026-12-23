@@ -103,8 +103,8 @@ Key properties of the model:
 ### 2.2 Handles
 
 - **`oox::var<T>`** — single-owner, move-only handle to a value produced by a
-  task (or stored directly). Read via `get()`/`wait()`/`wait_and_get()`;
-  consumed by `oox::run` as an argument.
+  task (or stored directly). Read the value with `get()` or `oox::wait_and_get()`.
+  Pass the handle to `oox::run` to register a dependency.
 - **`oox::shared_var<T>`** — thread-safe, copyable, reference-counted
   counterpart. Multiple threads may register readers/writers through
   `oox::run`, call `get()`/`wait()`, copy the handle, and assign `T` values.
@@ -225,7 +225,6 @@ void wait();
 void cancel();
 template <bool ThrowOnCancellation = true> wait_status wait_for_all_status();
 void wait_for_all(const var<T, CanThrow>&);
-void wait(const var<T, CanThrow>&);
 [[nodiscard]] T wait_and_get(var<T, CanThrow>&);
 [[nodiscard]] T wait_and_get(var<T, CanThrow>&&);
 
@@ -235,15 +234,15 @@ void wait() const;
 void cancel() noexcept;
 template <bool ThrowOnCancellation = true> wait_status wait_for_all_status() const;
 void wait_for_all(const shared_var<T, CanThrow>&);
-void wait(const shared_var<T, CanThrow>&);
 [[nodiscard]] T wait_and_get(const shared_var<T, CanThrow>&);
 
 } // namespace oox
 ```
 
-`oox::wait(v)` waits for completion and propagates failures like
-`oox::wait_for_all(v)` without reading or copying the value. Use
-`oox::wait_and_get(v)` when the caller needs the result.
+`v.wait()` waits for completion without rethrowing the task's exception.
+For exception-aware handles, `oox::wait_for_all(v)` also reports failures and
+cancellation without copying the value. Use `oox::wait_and_get(v)` when you
+need the result.
 
 `CanThrow` (with `OOX_EXCEPTIONS_ENABLED=ON`) adds exception-aware state
 machinery: failed tasks propagate through the graph and `get()` rethrows.

@@ -141,7 +141,7 @@ inline void par_do(L&& left, R&& right, bool) {
   right();
   // Nested worker waits require cooperative helping; retain nesting coverage
   // when changing the pool or its queue/completion protocol.
-  oox::wait(task);
+  oox::wait_for_all(task);
 }
 inline void init_plugin_internal() { InitParallel(GetNumThreads()); }
 template <typename... Fs> void execute_with_scheduler(Fs...) {
