@@ -103,8 +103,8 @@ Key properties of the model:
 ### 2.2 Handles
 
 - **`oox::var<T>`** — single-owner, move-only handle to a value produced by a
-  task (or stored directly). Read via `get()`/`wait()`/`wait_and_get()`;
-  consumed by `oox::run` as an argument.
+  task (or stored directly). Read the value with `get()` or `oox::wait_and_get()`.
+  Pass the handle to `oox::run` to register a dependency.
 - **`oox::shared_var<T>`** — thread-safe, copyable, reference-counted
   counterpart. Multiple threads may register readers/writers through
   `oox::run`, call `get()`/`wait()`, copy the handle, and assign `T` values.
@@ -238,6 +238,11 @@ void wait_for_all(const shared_var<T, CanThrow>&);
 
 } // namespace oox
 ```
+
+`v.wait()` waits for completion without rethrowing the task's exception.
+For exception-aware handles, `oox::wait_for_all(v)` also reports failures and
+cancellation without copying the value. Use `oox::wait_and_get(v)` when you
+need the result.
 
 `CanThrow` (with `OOX_EXCEPTIONS_ENABLED=ON`) adds exception-aware state
 machinery: failed tasks propagate through the graph and `get()` rethrows.
@@ -413,8 +418,8 @@ exceptions to that layer, not raw to the pool.
 - `docs/design-shared-var.md` — the thread-safe shared handle design
   (thick-handle architecture, atomic multi-state registration,
   waiter-as-graph-edge waits, deferred/forwarding semantics).
-- `oox/eigen/README.md` — provenance, OOX additions (guarded overflow
-  queue, C++20 atomic wait/notify parking), and per-file licenses of the
+- `oox/eigen/README.md` — provenance, OOX additions (bounded queues with
+  inline backpressure, C++20 atomic wait/notify parking), and per-file licenses of the
   vendored Eigen-derived scheduler.
 
 

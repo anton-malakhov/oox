@@ -137,11 +137,11 @@ inline void parallel_for(size_t first, size_t last, F&& f, long grain, bool) {
 }
 template <typename L, typename R>
 inline void par_do(L&& left, R&& right, bool) {
-  auto task = oox::run([&] { left(); return 0; });
+  auto task = oox::run([&] { left(); });
   right();
   // Nested worker waits require cooperative helping; retain nesting coverage
   // when changing the pool or its queue/completion protocol.
-  static_cast<void>(oox::wait_and_get(task));
+  oox::wait_for_all(task);
 }
 inline void init_plugin_internal() { InitParallel(GetNumThreads()); }
 template <typename... Fs> void execute_with_scheduler(Fs...) {
@@ -181,11 +181,11 @@ def apply_reference_portability(source: Path):
     text = text.replace("#include <sched.h>", "#if defined(__linux__)\n#include <sched.h>\n#endif")
     text = text.replace(
         "inline void PinThread(size_t slot_number) {\n  cpu_set_t mask;",
-        "inline void PinThread(size_t slot_number) {\n#if defined(__linux__)\n  cpu_set_t mask;",
+        "inline void PinThread([[maybe_unused]] size_t slot_number) {\n#if defined(__linux__)\n  cpu_set_t mask;",
     )
     text = text.replace(
         "  }\n}\n\nnamespace detail {",
-        "  }\n#else\n  (void)slot_number;\n#endif\n}\n\nnamespace detail {",
+        "  }\n#endif\n}\n\nnamespace detail {",
         1,
     )
     util.write_text(text)
